@@ -24,6 +24,10 @@ const copy = Object.freeze({
     "Order delivered",
     "Your order was delivered.",
   ],
+  [NotificationType.ORDER_INVOICE_ISSUED]: [
+    "Your invoice is ready",
+    "Your invoice is ready to download from your order.",
+  ],
   [NotificationType.EXCHANGE_REQUESTED]: [
     "Exchange requested",
     "Your exchange request was received.",
@@ -226,6 +230,19 @@ function targetUrl(target, templateKey) {
 export function notificationCopy(type, payload = {}) {
   const base = copy[type];
   if (!base) throw new TypeError(`Unsupported notification type: ${type}`);
+
+  // The invoice number is the one thing that makes this email specific to the
+  // document the customer is about to open, so it leads the message.
+  if (type === NotificationType.ORDER_INVOICE_ISSUED) {
+    const invoiceNumber = controlledValue(payload.invoiceNumber, 60);
+    return {
+      title: base[0],
+      message: invoiceNumber
+        ? `Invoice ${invoiceNumber} is ready to download from your order.`
+        : base[1],
+    };
+  }
+
   if (type !== NotificationType.ADMIN_LOW_STOCK) {
     return { title: base[0], message: base[1] };
   }

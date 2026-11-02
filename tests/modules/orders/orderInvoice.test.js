@@ -31,6 +31,16 @@ import {
   orderInvoiceService,
 } from "../../../src/modules/orders/orderInvoice.service.js";
 import { Shipment } from "../../../src/modules/shipping/shipment.model.js";
+import { EmailDelivery } from "../../../src/modules/notifications/emailDelivery.model.js";
+import {
+  Notification,
+  NotificationTargetKind,
+  NotificationType,
+} from "../../../src/modules/notifications/notification.model.js";
+import {
+  EMAIL_TEMPLATE_VERSION,
+  renderEmailTemplate,
+} from "../../../src/modules/notifications/notification.templates.js";
 import {
   AuditAction,
   AuditLog,
@@ -653,5 +663,62 @@ describe("normal order invoices", () => {
       .set(bearer(admin));
     expect(adminPdf.status).toBe(200);
     expect(adminPdf.body.subarray(0, 5).toString()).toBe("%PDF-");
+  });
+
+  it("queues the customer invoice email carrying the invoice number", async () => {
+    const admin = await createAdmin();
+    const customer = await registerUser(app);
+    await publishPolicy();
+    const order = await seedPackedOrder(customer, {
+      orderNumber: "INV-EMAIL-ISSUE",
+    });
+
+    const response = await recordShipment(admin, order.orderNumber);
+    expect(response.status).toBe(200);
+    const invoice = await OrderInvoice.findOne({ order: order._id }).lean();
+
+    const notification = await Notification.findOne({
+      owner: customer.user.id,
+      type: NotificationType.ORDER_INVOICE_ISSUED,
+    }).lean();
+    expect(notification).toMatchObject({
+      audience: "CUSTOMER",
+      title: "Your invoice is ready",
+      target: {
+        kind: NotificationTargetKind.ORDER,
+        reference: order.orderNumber,
+      },
+    });
+    expect(notification.message).toContain(invoice.invoiceNumber);
+
+    const delivery = await EmailDelivery.findOne({
+      recipientUser: customer.user.id,
+      type: NotificationType.ORDER_INVOICE_ISSUED,
+    }).lean();
+    expect(delivery).toMatchObject({
+      audience: "CUSTOMER",
+      templateKey: NotificationType.ORDER_INVOICE_ISSUED,
+      templateVersion: EMAIL_TEMPLATE_VERSION,
+      status: "PENDING",
+    });
+
+    // The rendered body must name the same invoice the customer can download.
+    const rendered = renderEmailTemplate({
+      templateKey: delivery.templateKey,
+      templateVersion: delivery.templateVersion,
+      envelope: {
+        name: "Anitha Rao",
+        payload: { invoiceNumber: invoice.invoiceNumber },
+        target: {
+          kind: NotificationTargetKind.ORDER,
+          reference: order.orderNumber,
+        },
+      },
+    });
+    expect(rendered.subject).toBe("Your invoice is ready");
+    expect(rendered.html).toContain(invoice.invoiceNumber);
+    // The PDF sits behind an authenticated endpoint, so the email links to the
+    // order page rather than to the file itself.
+    expect(rendered.html).toContain(`/account/orders/${order.orderNumber}`);
   });
 });

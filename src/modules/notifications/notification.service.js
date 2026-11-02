@@ -42,6 +42,10 @@ const COMMERCE_EVENT_CONTRACTS = Object.freeze({
     audience: NotificationAudience.CUSTOMER,
     targetKind: NotificationTargetKind.ORDER,
   },
+  [NotificationType.ORDER_INVOICE_ISSUED]: {
+    audience: NotificationAudience.CUSTOMER,
+    targetKind: NotificationTargetKind.ORDER,
+  },
   [NotificationType.EXCHANGE_REQUESTED]: {
     audience: NotificationAudience.CUSTOMER,
     targetKind: NotificationTargetKind.EXCHANGE,
@@ -291,6 +295,16 @@ function validateCommerceEventContract(event) {
         );
       }
     }
+  }
+
+  if (event.type === NotificationType.ORDER_INVOICE_ISSUED) {
+    // The invoice number is the only payload value and it is rendered into the
+    // email body, so it is bounded and stripped like every other identifier.
+    cleanIdentifier(
+      event.payload.invoiceNumber,
+      "event.payload.invoiceNumber",
+      60,
+    );
   }
 }
 

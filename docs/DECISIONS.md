@@ -1005,3 +1005,67 @@ through support. Extending self-service cancellation to paid orders is blocked o
 an approved refund contract and the same adapter work D1 defers; the window itself
 is not currently admin-configurable and would need a settings field before the
 business can tune it.
+
+## D81 — The invoice email links to the order page and never attaches the PDF
+
+**Decision.** When an invoice is issued (still at `RECORD_SHIPMENT`, per D79) the
+customer receives an `ORDER_INVOICE_ISSUED` notification, published inside the same
+transaction that created the invoice, so the email cannot be queued for an invoice
+that rolled back.
+
+The email **links** to `/account/orders/{orderNumber}` and does not carry the PDF as
+an attachment. The invoice number is the only payload value and is validated as a
+bounded identifier before it is rendered into the body.
+
+**Why.** The PDF is served from an owner-scoped, authenticated endpoint
+(`GET /orders/:orderNumber/invoice.pdf`), so a raw link to the file in an email
+could not be authorised and would either leak the document or 401. Linking to the
+order page means the customer authenticates normally and downloads from the same
+place they manage the order.
+
+Attaching instead would require extending `emailService.send`, the encrypted
+`EmailDelivery` envelope (which today stores only small template fields and is
+purged on a retention timer) and the dispatcher to carry a ~1MB binary per send.
+That is a large change to the delivery pipeline's security and retention model for
+no functional gain, and attachments are materially more likely to be filtered as
+spam than a link.
+
+**Cost.** The customer must sign in to obtain the document, and the email alone is
+not a usable copy of the invoice. If the business later needs an attached PDF —
+for example a B2B buyer who files invoices without signing in — it requires a new
+delivery contract with its own retention, size and authorisation rules.
+
+## D82 — The invoice PDF is a brand document rendered only from the issued snapshot
+
+**Decision.** `orderInvoice.pdf.js` renders the customer-facing invoice from the
+immutable snapshot alone, in the Dhanalakshmi Fashion palette (wine, gold, ivory,
+cream) with the brand lockup in the masthead. The renderer repeats the item table
+header on every continuation page and prints a page-number footer.
+
+The renderer's inputs are unchanged: it still validates the v1 contract invariants
+before drawing, still refuses any unsupported contract version, and still bounds
+line count, page count and output bytes. Only presentation changed.
+
+Brand colours are duplicated as literals in the renderer rather than imported from
+`src/styles/tokens.css`, because the PDF is produced in Node where CSS custom
+properties do not exist. This is the one place in the codebase where a brand colour
+is not read from the token file; the comment in the renderer says so, and the two
+must be changed together.
+
+Stored enums are translated for the page (`PREPAID_CONFIRMED` reads "Paid") so a
+customer never sees internal vocabulary on a document they keep.
+
+The logo is a downscaled, transparent-background PNG under
+`src/assets/images/invoice-logo.png`, derived from the storefront lockup. It is
+committed at print resolution rather than referenced from the frontend, because the
+backend build must not depend on the storefront's `public/` directory.
+
+**Why.** An invoice is a document the customer keeps and may show to a third party,
+so it carries the brand rather than a grey template. Deriving every value from the
+snapshot keeps the document reproducible and prevents a later catalogue, policy or
+business-settings change from rewriting an already-issued invoice (D79).
+
+**Cost.** A brand colour change must be made in both `tokens.css` and the renderer.
+The logo is a fixed raster asset: replacing the brand mark means regenerating it.
+The PDF renderer is not covered by the design-system test, which reads the Tailwind
+config and stylesheets only.

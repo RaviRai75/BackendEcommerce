@@ -523,6 +523,39 @@ async function publishFulfillmentNotification(result, session) {
   );
 }
 
+/**
+ * The invoice email, sent when the invoice is issued at dispatch.
+ *
+ * The PDF is deliberately not attached. It is served from an authenticated
+ * endpoint, so the email links to the order page where the customer downloads it
+ * — an attachment would also have to be stored in the delivery record. The
+ * invoice number is carried in the payload because it is the reference a customer
+ * quotes to support.
+ */
+async function publishInvoiceIssuedNotification(result, session) {
+  const invoice = result.invoice;
+  if (!invoice) return;
+  const order = result.previous;
+  await notificationService.publish(
+    {
+      eventKey: `order:${order._id}:invoice:${invoice.invoiceNumber}`,
+      type: NotificationType.ORDER_INVOICE_ISSUED,
+      occurredAt: result.at,
+      payload: { invoiceNumber: invoice.invoiceNumber },
+      customer: {
+        userId: order.user,
+        email: order.shippingAddress.email,
+        name: order.shippingAddress.recipientName,
+      },
+      customerTarget: {
+        kind: NotificationTargetKind.ORDER,
+        reference: order.orderNumber,
+      },
+    },
+    { session },
+  );
+}
+
 async function actionWasCommitted({ actor, orderNumber, input, requestId }) {
   const committed = await Order.exists({
     orderNumber,
@@ -746,6 +779,7 @@ export const orderFulfillmentService = {
           );
           await auditAccepted({ actor, input, result, req, session });
           await publishFulfillmentNotification(result, session);
+          await publishInvoiceIssuedNotification(result, session);
           return loadAdminOrder(orderNumber, { session });
         },
         () => actionWasCommitted({ actor, orderNumber, input, requestId }),
