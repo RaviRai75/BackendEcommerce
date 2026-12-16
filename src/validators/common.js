@@ -65,7 +65,7 @@ export const pincodeSchema = z
  */
 export const passwordSchema = z
   .string()
-  .min(10, 'Use at least 10 characters.')
+  .min(8, 'Use at least 8 characters.')
   .max(128, 'Use 128 characters or fewer.')
   .refine((value) => /[a-z]/.test(value), {
     message: 'Include at least one lowercase letter.',
