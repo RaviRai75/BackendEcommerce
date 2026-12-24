@@ -6,7 +6,7 @@ const CATEGORIES = [
     slug: "sarees",
     description: "Authentic handwoven Karnataka Mysore silks, Kanjeevaram wedding silks, and traditional Ilkal sarees woven with pure zari.",
     seo: {
-      title: "Pure Silk Sarees | Sanchandana Ethnic Wear",
+      title: "Pure Silk Sarees | Dhanalakshmi Fashion Ethnic Wear",
       description: "Discover handcrafted Mysore silks, bridal Kanjeevarams, and heritage handloom sarees with certified silk mark.",
     },
     sortOrder: 1,
@@ -52,7 +52,7 @@ const CATEGORIES = [
     slug: "lehengas",
     description: "Grand bridal lehengas, festive silk ensembles, and intricately embroidered velvet and raw silk creations.",
     seo: {
-      title: "Bridal & Festive Lehengas | Sanchandana",
+      title: "Bridal & Festive Lehengas | Dhanalakshmi Fashion",
       description: "Exquisite bridal lehengas with artisanal zardozi, kundan, and thread embroidery for your most special occasions.",
     },
     sortOrder: 2,
@@ -92,7 +92,7 @@ const CATEGORIES = [
     slug: "salwar-suits",
     description: "Floor-sweeping Anarkalis, straight cut chanderi suits, and festive sharara and palazzo sets.",
     seo: {
-      title: "Festive Salwar Suits & Anarkalis | Sanchandana",
+      title: "Festive Salwar Suits & Anarkalis | Dhanalakshmi Fashion",
       description: "Shop elegant silk and chanderi salwar suits, Anarkali sets, and festive party-wear ensembles.",
     },
     sortOrder: 3,
@@ -114,7 +114,7 @@ const CATEGORIES = [
     slug: "kurtis",
     description: "Everyday luxury kurtis crafted from breathable handloom cotton, tussar silk, and festive modal satin.",
     seo: {
-      title: "Handcrafted Kurtis & Tunics | Sanchandana",
+      title: "Handcrafted Kurtis & Tunics | Dhanalakshmi Fashion",
       description: "Comfortable and stylish ethnic kurtis for office, casual festive gatherings, and daily elegance.",
     },
     sortOrder: 4,
@@ -136,7 +136,7 @@ const CATEGORIES = [
     slug: "dupattas",
     description: "Banarasi silk dupattas, handloom kalamkari stoles, and rich zari-bordered royal drapes.",
     seo: {
-      title: "Pure Silk Dupattas & Stoles | Sanchandana",
+      title: "Pure Silk Dupattas & Stoles | Dhanalakshmi Fashion",
       description: "Elevate any suit with statement handwoven Banarasi and Mysore silk dupattas.",
     },
     sortOrder: 5,
@@ -158,7 +158,7 @@ const CATEGORIES = [
     slug: "jewellery",
     description: "Traditional South Indian temple jewellery, antique kemp necklaces, jhumkas, and waist belts (vaddanam).",
     seo: {
-      title: "Heritage Temple Jewellery & Jhumkas | Sanchandana",
+      title: "Heritage Temple Jewellery & Jhumkas | Dhanalakshmi Fashion",
       description: "Classic 22k gold plated temple jewellery, bridal haar, and kemp stone earrings handcrafted by artisans.",
     },
     sortOrder: 6,

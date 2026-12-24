@@ -35,7 +35,7 @@ export async function getAdminUserId() {
 export async function ensureMediaAsset({
   sourceUrl,
   purpose = MediaPurpose.PRODUCT,
-  altText = "Sanchandana Ethnic Wear",
+  altText = "Dhanalakshmi Fashion Ethnic Wear",
   tag,
 }) {
   const adminId = await getAdminUserId();

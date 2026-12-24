@@ -717,7 +717,7 @@ Notifications gain target `CUSTOM_REQUEST` and a closed content-free matrix. Cus
 
 ## D52 — Social sharing is user-triggered, tracker-free, and channel-bounded
 
-**Decision.** Task 32 supports WhatsApp, canonical copy-link, and the browser's native Web Share capability when it is available. WhatsApp and native sharing receive a bounded pre-filled message containing only the current public Product name, the Sanchandana brand, and a public preview URL. Copy-link always copies the canonical Product URL. No platform SDK, tracking parameter, contact upload, recipient selection, background message, marketing automation, or additional social network is added. A cancelled native share is a no-op; accepted and failed actions receive accessible feedback.
+**Decision.** Task 32 supports WhatsApp, canonical copy-link, and the browser's native Web Share capability when it is available. WhatsApp and native sharing receive a bounded pre-filled message containing only the current public Product name, the Dhanalakshmi Fashion brand, and a public preview URL. Copy-link always copies the canonical Product URL. No platform SDK, tracking parameter, contact upload, recipient selection, background message, marketing automation, or additional social network is added. A cancelled native share is a no-op; accepted and failed actions receive accessible feedback.
 
 **Why.** WhatsApp and copy-link are explicit requirements, while native Web Share is a privacy-preserving implementation of “appropriate social sharing” that delegates channel choice to the customer and adds no third-party script. Keeping every action user-initiated avoids turning product sharing into marketing communication or spam.
 
@@ -735,7 +735,7 @@ Social unfurl actions use `GET /api/share/products/:slug`. That endpoint reads o
 
 ## D54 — Social metadata uses current commercial truth and verified media only
 
-**Decision.** The preview title contains the current public Product name and Sanchandana brand. Its description includes the exact current integer-paise INR price and, when present, already-approved Product SEO or descriptive copy. Its image is only the Product's current primary verified Cloudinary image or verified video poster. If no verified image exists, image tags are omitted; no default Product image, logo, crop claim, review, rating, discount, availability promise, delivery promise, cultural claim, or other business fact is synthesized. Preview responses are non-cacheable so a withdrawn Product or changed price is not deliberately retained by the application.
+**Decision.** The preview title contains the current public Product name and Dhanalakshmi Fashion brand. Its description includes the exact current integer-paise INR price and, when present, already-approved Product SEO or descriptive copy. Its image is only the Product's current primary verified Cloudinary image or verified video poster. If no verified image exists, image tags are omitted; no default Product image, logo, crop claim, review, rating, discount, availability promise, delivery promise, cultural claim, or other business fact is synthesized. Preview responses are non-cacheable so a withdrawn Product or changed price is not deliberately retained by the application.
 
 **Why.** Task 32 requires name, price, brand, and real Product imagery, while §§62 and 69 prohibit fake imagery and business data. Reusing the public DTO keeps publication, relationship visibility, current stock/media, and price authority in one place.
 

@@ -2,7 +2,7 @@
   "name": "sanchandana-backend",
   "version": "1.0.0",
   "private": true,
-  "description": "Sanchandana — modular monolith API for a Karnataka ethnic fashion e-commerce platform",
+  "description": "Dhanalakshmi Fashion — modular monolith API for a Karnataka ethnic fashion e-commerce platform",
   "type": "module",
   "engines": {
     "node": ">=20"

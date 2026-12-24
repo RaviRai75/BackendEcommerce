@@ -31,7 +31,7 @@ const PRODUCTS_DATA = [
     exchangeEligible: true,
     merchandisingRank: 100,
     seo: {
-      title: "Crimson Red Kanjeevaram Bridal Silk Saree | Sanchandana",
+      title: "Crimson Red Kanjeevaram Bridal Silk Saree | Dhanalakshmi Fashion",
       description: "Pure Kanjeevaram bridal silk saree in crimson red and gold zari. Certified Silk Mark with matching unstitched blouse piece.",
     },
     images: [
@@ -76,7 +76,7 @@ const PRODUCTS_DATA = [
     exchangeEligible: true,
     merchandisingRank: 95,
     seo: {
-      title: "Royal Mysore Crepe Silk Saree - Peacock Blue | Sanchandana",
+      title: "Royal Mysore Crepe Silk Saree - Peacock Blue | Dhanalakshmi Fashion",
       description: "Authentic Karnataka Mysore crepe silk saree with tested gold zari and certified Silk Mark authenticity.",
     },
     images: [
@@ -121,7 +121,7 @@ const PRODUCTS_DATA = [
     exchangeEligible: true,
     merchandisingRank: 85,
     seo: {
-      title: "Handcrafted Ilkal Saree with Kasuti Work | Sanchandana",
+      title: "Handcrafted Ilkal Saree with Kasuti Work | Dhanalakshmi Fashion",
       description: "Pure handloom Ilkal saree with traditional tope teni pallu and fine hand Kasuti embroidery.",
     },
     images: [
@@ -166,7 +166,7 @@ const PRODUCTS_DATA = [
     exchangeEligible: true,
     merchandisingRank: 90,
     seo: {
-      title: "Emerald Green Banarasi Silk Brocade Saree | Sanchandana",
+      title: "Emerald Green Banarasi Silk Brocade Saree | Dhanalakshmi Fashion",
       description: "Heavy Banarasi katan silk saree in royal emerald green with exquisite gold kadhwa zari weave.",
     },
     images: [
@@ -211,7 +211,7 @@ const PRODUCTS_DATA = [
     exchangeEligible: true,
     merchandisingRank: 98,
     seo: {
-      title: "Deep Wine Velvet Bridal Lehenga | Sanchandana",
+      title: "Deep Wine Velvet Bridal Lehenga | Dhanalakshmi Fashion",
       description: "Regal bridal lehenga in rich velvet with authentic zardozi embroidery and double dupatta.",
     },
     images: [
@@ -272,7 +272,7 @@ const PRODUCTS_DATA = [
     exchangeEligible: true,
     merchandisingRank: 88,
     seo: {
-      title: "Dusty Rose Pastel Mirror Work Lehenga | Sanchandana",
+      title: "Dusty Rose Pastel Mirror Work Lehenga | Dhanalakshmi Fashion",
       description: "Pure organza silk festive lehenga with glistening mirror work and lightweight flared skirt.",
     },
     images: [
@@ -333,7 +333,7 @@ const PRODUCTS_DATA = [
     exchangeEligible: true,
     merchandisingRank: 84,
     seo: {
-      title: "Royal Navy Blue Silk Anarkali Suit | Sanchandana",
+      title: "Royal Navy Blue Silk Anarkali Suit | Dhanalakshmi Fashion",
       description: "Floor-sweeping chanderi silk Anarkali suit set with heavy pita zari yoke and organza dupatta.",
     },
     images: [
@@ -402,7 +402,7 @@ const PRODUCTS_DATA = [
     exchangeEligible: true,
     merchandisingRank: 80,
     seo: {
-      title: "Mustard Yellow Chanderi Silk Kurta Set | Sanchandana",
+      title: "Mustard Yellow Chanderi Silk Kurta Set | Dhanalakshmi Fashion",
       description: "Festive haldi and puja special chanderi silk straight kurta set with palazzo pants.",
     },
     images: [
@@ -463,7 +463,7 @@ const PRODUCTS_DATA = [
     exchangeEligible: true,
     merchandisingRank: 82,
     seo: {
-      title: "Handwoven Burnt Orange Tussar Silk Kurti | Sanchandana",
+      title: "Handwoven Burnt Orange Tussar Silk Kurti | Dhanalakshmi Fashion",
       description: "Premium pure tussar silk ethnic kurti for workwear and casual celebrations.",
     },
     images: [
@@ -532,7 +532,7 @@ const PRODUCTS_DATA = [
     exchangeEligible: true,
     merchandisingRank: 75,
     seo: {
-      title: "Magenta Pure Silk Festive Dupatta | Sanchandana",
+      title: "Magenta Pure Silk Festive Dupatta | Dhanalakshmi Fashion",
       description: "Pure handloom silk dupatta in rich magenta pink with wide gold zari borders.",
     },
     images: [
@@ -577,7 +577,7 @@ const PRODUCTS_DATA = [
     exchangeEligible: true,
     merchandisingRank: 89,
     seo: {
-      title: "22K Gold Plated Temple Choker Set | Sanchandana",
+      title: "22K Gold Plated Temple Choker Set | Dhanalakshmi Fashion",
       description: "Authentic temple choker necklace set with ruby kemp stones and matching traditional jhumkas.",
     },
     images: [
@@ -622,7 +622,7 @@ const PRODUCTS_DATA = [
     exchangeEligible: true,
     merchandisingRank: 86,
     seo: {
-      title: "Antique Kundan & Kemp Stone Jhumkas | Sanchandana",
+      title: "Antique Kundan & Kemp Stone Jhumkas | Dhanalakshmi Fashion",
       description: "Handcrafted traditional temple jhumkas with ruby red kemp stones and pearl drops.",
     },
     images: [

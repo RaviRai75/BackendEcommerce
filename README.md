@@ -1,6 +1,6 @@
-# Sanchandana Backend
+# Dhanalakshmi Fashion Backend
 
-Sanchandana Backend is the Node.js API for a Karnataka ethnic-fashion storefront and administration experience. It owns authentication, catalog and inventory rules, pricing, checkout, orders, shipping eligibility, payments, media authorization, notifications, and administrative operations. The service is a modular monolith designed to keep business rules authoritative on the server.
+Dhanalakshmi Fashion Backend is the Node.js API for a Karnataka ethnic-fashion storefront and administration experience. It owns authentication, catalog and inventory rules, pricing, checkout, orders, shipping eligibility, payments, media authorization, notifications, and administrative operations. The service is a modular monolith designed to keep business rules authoritative on the server.
 
 ## Project overview
 
@@ -135,7 +135,7 @@ npm run invoice:publish -- --version=1 --effective-from=2026-09-01T00:00:00+05:3
 npm run db:indexes
 ```
 
-Replace every example value and placeholder with explicitly approved facts. Optional `--brand-name`, `--email`, and `--phone` values are omitted or use the approved brand `Sanchandana` as applicable. Invoice contract version 1 always uses prefix `SAN`, six-digit sequences, and non-GST `NONE` modes; these are not publication options.
+Replace every example value and placeholder with explicitly approved facts. Optional `--brand-name`, `--email`, and `--phone` values are omitted or use the approved brand `Dhanalakshmi Fashion` as applicable. Invoice contract version 1 always uses prefix `SAN`, six-digit sequences, and non-GST `NONE` modes; these are not publication options.
 
 Policies are append-only. To change seller or tax facts, publish a higher version with a later effective date; never modify an issued invoice or an existing policy. With no effective policy, shipment still succeeds but no invoice is issued. Orders older than the selected policy's eligible-order date, historical orders, and CustomOrder records remain excluded. The current policy is non-GST and does not implement GSTIN, HSN/SAC, tax rates, CGST/SGST/IGST, IRN, e-invoice, B2B, or custom-order invoicing.
 
