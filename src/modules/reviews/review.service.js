@@ -377,6 +377,26 @@ export const reviewService = {
     return { reviews: rows.map(ownReviewDto), page, limit, total };
   },
 
+  /**
+   * Latest approved 4–5 star reviews that have a written comment, for the
+   * home-page testimonials strip. Reviewer identity stays anonymous, exactly
+   * as on product pages.
+   */
+  async listFeatured(limit = 12) {
+    const rows = await Review.find({
+      status: ReviewStatus.APPROVED,
+      rating: { $gte: 4 },
+      comment: { $exists: true, $nin: [null, ""] },
+    })
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(limit)
+      .lean();
+    return rows.map((review) => ({
+      ...publicReviewDto(review),
+      productName: review.purchase?.productName ?? null,
+    }));
+  },
+
   async listPublicByProduct(slug, { page, limit, rating }) {
     const product = await Product.findOne({
       slug,

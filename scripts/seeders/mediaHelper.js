@@ -1,5 +1,17 @@
 import { v2 as cloudinary } from "cloudinary";
 import crypto from "node:crypto";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const SEED_IMAGE_DIR = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "images",
+);
+
+/** Absolute path of a demo image in scripts/seeders/images (uploadable by Cloudinary). */
+export function seedImagePath(fileName) {
+  return path.join(SEED_IMAGE_DIR, fileName);
+}
 import { env } from "../../src/config/env.js";
 import {
   MediaAsset,

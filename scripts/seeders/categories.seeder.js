@@ -1,186 +1,123 @@
 import { Category, CategoryStatus } from "../../src/modules/categories/category.model.js";
 
+/*
+ * DEMO DATA (§69) — placeholder kidswear categories for development.
+ * Every record is flagged `isDemoData: true` so `npm run seed -- --fresh`
+ * removes it without touching categories created in the admin.
+ */
+
+const KIDS_AGE_GROUPS = [
+  { key: "infant", label: "0–12 months" },
+  { key: "toddler", label: "1–3 years" },
+  { key: "kids", label: "4–8 years" },
+  { key: "girls", label: "9–14 years" },
+];
+
+const KIDS_SIZES = [
+  { key: "age-0-3m", label: "0-3 Months" },
+  { key: "age-3-6m", label: "3-6 Months" },
+  { key: "age-6-12m", label: "6-12 Months" },
+  { key: "age-1y", label: "1 Year" },
+  { key: "age-2y", label: "2 Years" },
+  { key: "age-3y", label: "3 Years" },
+  { key: "age-4y", label: "4 Years" },
+  { key: "age-5y", label: "5 Years" },
+  { key: "age-6y", label: "6 Years" },
+  { key: "age-8y", label: "8 Years" },
+  { key: "age-10y", label: "10 Years" },
+  { key: "age-12y", label: "12 Years" },
+];
+
+const KIDS_MEASUREMENTS = [
+  { key: "chest", label: "Chest (inches)", unit: "IN", min: 14, max: 34, required: false },
+  { key: "waist", label: "Waist (inches)", unit: "IN", min: 14, max: 32, required: false },
+  { key: "skirt-length", label: "Skirt length (inches)", unit: "IN", min: 10, max: 40, required: false },
+];
+
+const customizable = {
+  existingProductEnabled: true,
+  ownDesignEnabled: true,
+  optionGroups: [
+    {
+      key: "sleeve",
+      label: "Sleeve style",
+      choices: [
+        { key: "puff", label: "Puff sleeves" },
+        { key: "short", label: "Short sleeves" },
+        { key: "elbow", label: "Elbow length" },
+        { key: "sleeveless", label: "Sleeveless" },
+      ],
+    },
+  ],
+  ageGroups: KIDS_AGE_GROUPS,
+  sizes: KIDS_SIZES,
+  measurementFields: KIDS_MEASUREMENTS,
+  referenceImageLimit: 5,
+};
+
 const CATEGORIES = [
   {
-    name: "Pure Silk Sarees",
-    slug: "sarees",
-    description: "Authentic handwoven Karnataka Mysore silks, Kanjeevaram wedding silks, and traditional Ilkal sarees woven with pure zari.",
+    name: "Langa Blouse",
+    slug: "langa-blouse",
+    description: "Traditional langa blouse sets for babies, toddlers and girls, with soft cotton linings.",
     seo: {
-      title: "Pure Silk Sarees | Dhanalakshmi Fashion Ethnic Wear",
-      description: "Discover handcrafted Mysore silks, bridal Kanjeevarams, and heritage handloom sarees with certified silk mark.",
+      title: "Kids Langa Blouse Sets | Dhanalakshmi Fashion",
+      description: "Hand-stitched langa blouse sets for little girls, from newborn to 12 years.",
     },
     sortOrder: 1,
-    status: CategoryStatus.PUBLISHED,
-    publishedAt: new Date("2026-01-01"),
-    isDemoData: true,
-    customization: {
-      existingProductEnabled: true,
-      ownDesignEnabled: true,
-      optionGroups: [
-        {
-          key: "blouse-neckline",
-          label: "Blouse Neckline Style",
-          choices: [
-            { key: "sweetheart", label: "Sweetheart Neck" },
-            { key: "deep-u", label: "Deep U-Back with Dori" },
-            { key: "boat-neck", label: "Classic Boat Neck" },
-            { key: "high-collar", label: "Royal High Collar" },
-          ],
-        },
-        {
-          key: "sleeve-cut",
-          label: "Sleeve Length",
-          choices: [
-            { key: "elbow-length", label: "Elbow Length with Zari Border" },
-            { key: "short-puff", label: "Traditional Puff Sleeves" },
-            { key: "sleeveless", label: "Contemporary Sleeveless" },
-          ],
-        },
-      ],
-      ageGroups: [{ key: "adult", label: "Adult" }],
-      sizes: [{ key: "free-size", label: "Free Size" }],
-      measurementFields: [
-        { key: "bust", label: "Bust (inches)", unit: "IN", min: 28, max: 54, required: true },
-        { key: "waist", label: "Waist (inches)", unit: "IN", min: 22, max: 50, required: true },
-        { key: "blouse-length", label: "Blouse Length (inches)", unit: "IN", min: 12, max: 20, required: true },
-      ],
-      referenceImageLimit: 3,
-    },
   },
   {
-    name: "Designer Lehengas",
-    slug: "lehengas",
-    description: "Grand bridal lehengas, festive silk ensembles, and intricately embroidered velvet and raw silk creations.",
+    name: "Pattu Pavadai",
+    slug: "pattu-pavadai",
+    description: "Silk pattu pavadai sattai with zari borders for festivals, birthdays and ceremonies.",
     seo: {
-      title: "Bridal & Festive Lehengas | Dhanalakshmi Fashion",
-      description: "Exquisite bridal lehengas with artisanal zardozi, kundan, and thread embroidery for your most special occasions.",
+      title: "Kids Pattu Pavadai Sattai | Dhanalakshmi Fashion",
+      description: "Silk pattu pavadai sets with zari borders for babies and girls.",
     },
     sortOrder: 2,
-    status: CategoryStatus.PUBLISHED,
-    publishedAt: new Date("2026-01-01"),
-    isDemoData: true,
-    customization: {
-      existingProductEnabled: true,
-      ownDesignEnabled: true,
-      optionGroups: [
-        {
-          key: "latkan-style",
-          label: "Waist Latkan / Tassels",
-          choices: [
-            { key: "heavy-zardozi", label: "Heavy Zardozi Crafted Latkans" },
-            { key: "minimal-pearl", label: "Delicate Pearl Tassels" },
-          ],
-        },
-      ],
-      ageGroups: [{ key: "adult", label: "Adult" }],
-      sizes: [
-        { key: "size-s", label: "Small (S)" },
-        { key: "size-m", label: "Medium (M)" },
-        { key: "size-l", label: "Large (L)" },
-        { key: "custom", label: "Custom Stitched" },
-      ],
-      measurementFields: [
-        { key: "lehenga-waist", label: "Waist / Navel (inches)", unit: "IN", min: 24, max: 52, required: true },
-        { key: "lehenga-length", label: "Skirt Length (inches)", unit: "IN", min: 36, max: 48, required: true },
-        { key: "choli-bust", label: "Choli Bust (inches)", unit: "IN", min: 28, max: 52, required: true },
-      ],
-      referenceImageLimit: 3,
-    },
   },
   {
-    name: "Salwar & Suits",
-    slug: "salwar-suits",
-    description: "Floor-sweeping Anarkalis, straight cut chanderi suits, and festive sharara and palazzo sets.",
+    name: "Pattu Gowns",
+    slug: "pattu-gowns",
+    description: "Floor-length silk gowns for girls, made for weddings and family functions.",
     seo: {
-      title: "Festive Salwar Suits & Anarkalis | Dhanalakshmi Fashion",
-      description: "Shop elegant silk and chanderi salwar suits, Anarkali sets, and festive party-wear ensembles.",
+      title: "Kids Pattu Silk Gowns | Dhanalakshmi Fashion",
+      description: "Festive silk gowns for girls in rich colours and zari work.",
     },
     sortOrder: 3,
-    status: CategoryStatus.PUBLISHED,
-    publishedAt: new Date("2026-01-01"),
-    isDemoData: true,
-    customization: {
-      existingProductEnabled: false,
-      ownDesignEnabled: false,
-      optionGroups: [],
-      ageGroups: [],
-      sizes: [],
-      measurementFields: [],
-      referenceImageLimit: 0,
-    },
   },
   {
-    name: "Kurtis & Tunics",
-    slug: "kurtis",
-    description: "Everyday luxury kurtis crafted from breathable handloom cotton, tussar silk, and festive modal satin.",
+    name: "Langa Davani",
+    slug: "langa-davani",
+    description: "Half-saree langa davani sets for older girls.",
     seo: {
-      title: "Handcrafted Kurtis & Tunics | Dhanalakshmi Fashion",
-      description: "Comfortable and stylish ethnic kurtis for office, casual festive gatherings, and daily elegance.",
+      title: "Langa Davani for Girls | Dhanalakshmi Fashion",
+      description: "Traditional half-saree sets for girls and young women.",
     },
     sortOrder: 4,
-    status: CategoryStatus.PUBLISHED,
-    publishedAt: new Date("2026-01-01"),
-    isDemoData: true,
-    customization: {
-      existingProductEnabled: false,
-      ownDesignEnabled: false,
-      optionGroups: [],
-      ageGroups: [],
-      sizes: [],
-      measurementFields: [],
-      referenceImageLimit: 0,
-    },
   },
   {
-    name: "Dupattas & Stoles",
-    slug: "dupattas",
-    description: "Banarasi silk dupattas, handloom kalamkari stoles, and rich zari-bordered royal drapes.",
+    name: "Frocks",
+    slug: "frocks",
+    description: "Party, festive and everyday frocks for little girls.",
     seo: {
-      title: "Pure Silk Dupattas & Stoles | Dhanalakshmi Fashion",
-      description: "Elevate any suit with statement handwoven Banarasi and Mysore silk dupattas.",
+      title: "Girls Frocks | Dhanalakshmi Fashion",
+      description: "Comfortable party and festive frocks for babies and girls.",
     },
     sortOrder: 5,
-    status: CategoryStatus.PUBLISHED,
-    publishedAt: new Date("2026-01-01"),
-    isDemoData: true,
-    customization: {
-      existingProductEnabled: false,
-      ownDesignEnabled: false,
-      optionGroups: [],
-      ageGroups: [],
-      sizes: [],
-      measurementFields: [],
-      referenceImageLimit: 0,
-    },
   },
-  {
-    name: "Jewellery & Accessories",
-    slug: "jewellery",
-    description: "Traditional South Indian temple jewellery, antique kemp necklaces, jhumkas, and waist belts (vaddanam).",
-    seo: {
-      title: "Heritage Temple Jewellery & Jhumkas | Dhanalakshmi Fashion",
-      description: "Classic 22k gold plated temple jewellery, bridal haar, and kemp stone earrings handcrafted by artisans.",
-    },
-    sortOrder: 6,
-    status: CategoryStatus.PUBLISHED,
-    publishedAt: new Date("2026-01-01"),
-    isDemoData: true,
-    customization: {
-      existingProductEnabled: false,
-      ownDesignEnabled: false,
-      optionGroups: [],
-      ageGroups: [],
-      sizes: [],
-      measurementFields: [],
-      referenceImageLimit: 0,
-    },
-  },
-];
+].map((item) => ({
+  ...item,
+  status: CategoryStatus.PUBLISHED,
+  publishedAt: new Date("2026-01-01"),
+  isDemoData: true,
+  customization: customizable,
+}));
 
 export const categoriesSeeder = {
   name: "categories",
   kind: "demo",
-  description: "Core ethnic fashion categories with customization definitions",
+  description: "Kidswear categories (langa blouse, pattu pavadai, gowns, davani, frocks)",
 
   async run() {
     let created = 0;

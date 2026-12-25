@@ -23,6 +23,10 @@ export const listMyReviews = asyncHandler(async (req, res) => {
   sendPaginated(res, result.reviews, result);
 });
 
+export const listFeaturedReviews = asyncHandler(async (_req, res) => {
+  sendSuccess(res, await reviewService.listFeatured());
+});
+
 export const listPublicProductReviews = asyncHandler(async (req, res) => {
   const result = await reviewService.listPublicByProduct(
     req.params.slug,

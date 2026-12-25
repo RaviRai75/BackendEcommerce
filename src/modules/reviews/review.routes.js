@@ -8,6 +8,7 @@ import {
   createReview,
   getReviewEligibility,
   listAdminReviews,
+  listFeaturedReviews,
   listMyReviews,
   listPublicProductReviews,
   moderateReview,
@@ -51,6 +52,8 @@ reviewRoutes.get(
   validate({ query: reviewListQuerySchema }),
   listMyReviews,
 );
+// PUBLIC — latest approved 4–5 star reviews for the home page.
+reviewRoutes.get("/reviews/featured", listFeaturedReviews);
 reviewRoutes.get(
   "/products/:slug/reviews",
   validate({
