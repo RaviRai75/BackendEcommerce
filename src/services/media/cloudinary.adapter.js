@@ -3,7 +3,7 @@ import { env } from "../../config/env.js";
 import { AppError } from "../../utils/AppError.js";
 import { ErrorCode } from "../../utils/errorCodes.js";
 
-const RESPONSIVE_WIDTHS = [320, 480, 768, 1024, 1440];
+const RESPONSIVE_WIDTHS = [320, 480, 768, 1024, 1440, 1920];
 const PRESET_CACHE_TTL_MS = 5 * 60 * 1000;
 const presetCache = new Map();
 

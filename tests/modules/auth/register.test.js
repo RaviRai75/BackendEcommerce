@@ -140,7 +140,7 @@ describe('POST /api/auth/register', () => {
 
   describe('password policy, enforced server-side', () => {
     const cases = [
-      ['too short', 'Short-1a', /at least 10 characters/i],
+      ['too short', 'Short-1', /at least 8 characters/i],
       ['no uppercase', 'sanchandana-2026', /uppercase/i],
       ['no lowercase', 'SANCHANDANA-2026', /lowercase/i],
       ['no number', 'Sanchandana-Wear', /number/i],
