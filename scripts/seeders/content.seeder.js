@@ -35,7 +35,7 @@ function snapshotHash(snapshot) {
 }
 
 const PROFILE_DATA = {
-  displayName: "Sanchandana Silk & Ethnic Elegance",
+  displayName: "Dhanalakshmi Fashion",
   legalName: "Sanchandana Silks Retail Private Limited",
   supportEmail: "support@sanchandana.com",
   supportPhone: "9876543210",
@@ -56,13 +56,13 @@ const PAGES = [
   {
     key: ContentPageKey.ABOUT,
     slug: "about",
-    title: "About Sanchandana",
+    title: "About Dhanalakshmi Fashion",
     summary: "Heritage weaving tradition, certified purity, and contemporary ethnic sophistication from Karnataka.",
     sections: [
       {
         heading: "Our Weaving Heritage",
         paragraphs: [
-          "Founded with a devotion to preserving South Indian loom craftsmanship, Sanchandana bridges centuries of artisanal heritage with contemporary ethnic elegance. Every saree, lehenga, and ensemble in our collection is curated with reverence for the master weavers of Karnataka, Tamil Nadu, and beyond.",
+          "Founded with a devotion to preserving South Indian loom craftsmanship, Dhanalakshmi Fashion bridges centuries of artisanal heritage with contemporary ethnic elegance. Every saree, lehenga, and ensemble in our collection is curated with reverence for the master weavers of Karnataka, Tamil Nadu, and beyond.",
         ],
         bullets: [
           "Authentic Silk Mark certified pure Mysore silks and Kanjeevarams",
@@ -159,7 +159,7 @@ const PAGES = [
     key: ContentPageKey.PRIVACY,
     slug: "privacy",
     title: "Privacy Policy",
-    summary: "How Sanchandana protects your personal information and respects your privacy.",
+    summary: "How Dhanalakshmi Fashion protects your personal information and respects your privacy.",
     sections: [
       {
         heading: "Information Collection & Use",
@@ -178,15 +178,15 @@ const PAGES = [
     key: ContentPageKey.TERMS,
     slug: "terms",
     title: "Terms of Service",
-    summary: "Terms and conditions governing the use of Sanchandana's website and services.",
+    summary: "Terms and conditions governing the use of Dhanalakshmi Fashion's website and services.",
     sections: [
       {
         heading: "Store Terms",
         paragraphs: [
-          "By accessing and placing orders on Sanchandana, you agree to these terms. All prices are listed in Indian Rupees (INR) and are authoritative as computed at checkout.",
+          "By accessing and placing orders on Dhanalakshmi Fashion, you agree to these terms. All prices are listed in Indian Rupees (INR) and are authoritative as computed at checkout.",
         ],
         bullets: [
-          "All intellectual property, photographs, and designs are owned by Sanchandana",
+          "All intellectual property, photographs, and designs are owned by Dhanalakshmi Fashion",
           "Product colours may vary slightly due to digital screen calibration and photography lighting",
           "All disputes are subject to the jurisdiction of the courts of Bengaluru, Karnataka",
         ],

@@ -32,7 +32,7 @@ export const settingsSeeder = {
     const heroMedia = await ensureMediaAsset({
       sourceUrl: HERO_IMAGE_URL,
       purpose: MediaPurpose.HOME_HERO,
-      altText: "Sanchandana Royal Silk & Festive Ethnic Fashion",
+      altText: "Dhanalakshmi Fashion Royal Silk & Festive Ethnic Fashion",
       tag: "home-hero-banner",
     });
 
@@ -40,7 +40,7 @@ export const settingsSeeder = {
       key: SETTINGS_SINGLETON_KEY,
       announcement: {
         authored: true,
-        enabled: true,
+        enabled: false,
         message:
           "Festive Season Exclusive: Flat 15% off on Pure Silk Sarees | Free Express Shipping across Karnataka",
         linkUrl: "/shop?category=sarees",

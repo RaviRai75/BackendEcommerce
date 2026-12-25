@@ -105,7 +105,7 @@ export function buildInvoicePolicyInput(argv) {
     invoicePrefix: ORDER_INVOICE_V1_PREFIX,
     sequenceWidth: ORDER_INVOICE_V1_SEQUENCE_WIDTH,
     seller: {
-      brandName: options["brand-name"] || "Sanchandana",
+      brandName: options["brand-name"] || "Dhanalakshmi Fashion",
       legalName: required(options, "legal-name"),
       addressLines,
       state: required(options, "state"),

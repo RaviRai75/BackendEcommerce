@@ -118,7 +118,7 @@ const envSchema = z
     EMAIL_FROM: z
       .string()
       .min(3)
-      .default("Sanchandana <no-reply@sanchandana.local>"),
+      .default("Dhanalakshmi Fashion <no-reply@sanchandana.local>"),
     SMTP_HOST: z.string().trim().min(1).optional(),
     SMTP_PORT: positiveInt(587),
     SMTP_SECURE: booleanish.default("false"),

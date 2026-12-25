@@ -40,6 +40,7 @@ import { socialShareRoutes } from "../modules/socialSharing/socialShare.routes.j
 import { supportRoutes } from "../modules/support/support.routes.js";
 import { seoRoutes } from "../modules/seo/seo.routes.js";
 import { chatRoutes } from "../modules/chat/chat.routes.js";
+import { workGalleryRoutes } from "../modules/workGallery/workGallery.routes.js";
 import { isProduction } from "../config/env.js";
 import { AppError } from "../utils/AppError.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
@@ -79,6 +80,9 @@ apiRouter.use(notificationRoutes);
 apiRouter.use(supportRoutes);
 apiRouter.use(customizationRoutes);
 apiRouter.use(referralRoutes);
+
+// PUBLIC + ADMIN — gallery photos are public (read) + admin (write).
+apiRouter.use(workGalleryRoutes);
 
 // ADMIN — dashboard analytics and signed media operations.
 apiRouter.use(dashboardRoutes);

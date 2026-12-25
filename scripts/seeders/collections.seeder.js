@@ -19,7 +19,7 @@ const COLLECTIONS = [
     tag: "coll-mysore-heritage",
     altText: "Mysore Heritage Royal Silk Saree Collection",
     seo: {
-      title: "Mysore Heritage Royal Silk Collection | Sanchandana",
+      title: "Mysore Heritage Royal Silk Collection | Dhanalakshmi Fashion",
       description: "Explore pure Mysore crepe silk sarees with certified zari and traditional heritage motifs.",
     },
   },
@@ -36,7 +36,7 @@ const COLLECTIONS = [
     tag: "coll-festive-splendour",
     altText: "Festive Splendour Ethnic Wear Collection",
     seo: {
-      title: "Festive Splendour 2026 Collection | Sanchandana",
+      title: "Festive Splendour 2026 Collection | Dhanalakshmi Fashion",
       description: "Celebrate the festive season in vibrant silk sarees, anarkalis, and lehengas.",
     },
   },
@@ -53,7 +53,7 @@ const COLLECTIONS = [
     tag: "coll-bridal-trousseau",
     altText: "Bridal Trousseau Edit - Silk Sarees & Lehengas",
     seo: {
-      title: "Bridal Trousseau Edit | Sanchandana",
+      title: "Bridal Trousseau Edit | Dhanalakshmi Fashion",
       description: "Curated wedding silks, grand bridal lehengas, and heirloom trousseau pieces.",
     },
   },
@@ -70,7 +70,7 @@ const COLLECTIONS = [
     tag: "coll-everyday-handlooms",
     altText: "Handloom Cotton and Silk Daily Wear",
     seo: {
-      title: "Everyday Handlooms Collection | Sanchandana",
+      title: "Everyday Handlooms Collection | Dhanalakshmi Fashion",
       description: "Handcrafted pure cotton and tussar silk clothing made for all-day comfort.",
     },
   },
