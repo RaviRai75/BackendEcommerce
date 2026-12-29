@@ -13,6 +13,7 @@ import {
   ExchangeReason,
 } from "../../src/modules/exchanges/exchangePolicy.model.js";
 import { MediaPurpose } from "../../src/modules/media/mediaAsset.model.js";
+import { cloneDefaultHomePage } from "../../src/modules/settings/homePageDefaults.js";
 import { ensureMediaAsset } from "./mediaHelper.js";
 
 const HERO_IMAGE_URL =
@@ -42,8 +43,8 @@ export const settingsSeeder = {
         authored: true,
         enabled: false,
         message:
-          "Festive Season Exclusive: Flat 15% off on Pure Silk Sarees | Free Express Shipping across Karnataka",
-        linkUrl: "/shop?category=sarees",
+          "New langa blouse and pattu pavadai sets for little ones are now in.",
+        linkUrl: "/shop?newArrival=true",
         tone: AnnouncementTone.WINE,
       },
       referralProgram: {
@@ -61,11 +62,15 @@ export const settingsSeeder = {
         expiryDays: 365,
       },
       homeHeroMedia: heroMedia,
+      // Demo home-page wording for the kidswear shop; editable in Admin → Home page.
+      homePage: cloneDefaultHomePage(),
     };
 
     const existingSettings = await SiteSettings.findOne({
       key: SETTINGS_SINGLETON_KEY,
     });
+    // Never overwrite home-page text the admin has already edited.
+    if (existingSettings?.homePage?.hero) delete settingsDoc.homePage;
     if (!existingSettings) {
       await SiteSettings.create(settingsDoc);
       created++;

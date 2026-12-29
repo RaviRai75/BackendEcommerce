@@ -13,7 +13,31 @@ import {
   resolveEffectiveCustomization,
 } from "../customization/customizationConfig.js";
 import { sizeGuideService } from "../sizeGuides/sizeGuide.service.js";
+import { mediaService } from "../../services/media/media.service.js";
+import { MediaPurpose } from "../media/mediaAsset.model.js";
 import { Category, CategoryStatus } from "./category.model.js";
+
+function categoryImageDto(media, { includeManagement = false } = {}) {
+  if (!media) return null;
+  const dto = {
+    type: media.type,
+    url: media.url,
+    publicId: media.publicId,
+    altText: media.altText,
+    delivery: mediaService.deliveryForMedia(media),
+  };
+  if (includeManagement) dto.assetId = media.assetId.toString();
+  return dto;
+}
+
+async function assertCategoryImage(image, session = null) {
+  if (!image) return;
+  await mediaService.assertReadyMedia(image, {
+    purpose: MediaPurpose.CATEGORY,
+    session,
+    label: "category image",
+  });
+}
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -23,6 +47,7 @@ function publicCategory(category) {
     slug: category.slug,
     name: category.name,
     description: category.description ?? null,
+    image: categoryImageDto(category.image),
     seo: {
       title: category.seo?.title ?? null,
       description: category.seo?.description ?? null,
@@ -37,6 +62,7 @@ function adminCategory(category) {
   const value = category.toObject ? category.toObject() : category;
   return {
     ...publicCategory(value),
+    image: categoryImageDto(value.image, { includeManagement: true }),
     sizeGuideId: value.sizeGuide?.toString?.() ?? null,
     status: value.status,
     revision: value.__v ?? 0,
@@ -107,7 +133,9 @@ export const categoryService = {
 
   async create(input, actor, req) {
     await sizeGuideService.assertExists(input.sizeGuideId);
+    await assertCategoryImage(input.image);
     const category = await Category.create({
+      image: input.image ?? null,
       name: input.name,
       slug: input.slug,
       description: input.description,
@@ -136,6 +164,7 @@ export const categoryService = {
       "description",
       "seo",
       "customization",
+      "image",
       "sortOrder",
     ]) {
       if (Object.hasOwn(input, field)) {
@@ -165,6 +194,7 @@ export const categoryService = {
       if (Object.hasOwn(input, "sizeGuideId")) {
         await sizeGuideService.assertExists(input.sizeGuideId, { session });
       }
+      await assertCategoryImage(input.image, session);
 
       const updated = await Category.findOneAndUpdate(
         {

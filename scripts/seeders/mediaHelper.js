@@ -17,6 +17,7 @@ import {
   MediaAsset,
   MediaAssetStatus,
   MediaPurpose,
+  MediaPurposePrefix,
   MediaResourceType,
 } from "../../src/modules/media/mediaAsset.model.js";
 import { ProductMediaType } from "../../src/modules/products/product.model.js";
@@ -51,12 +52,8 @@ export async function ensureMediaAsset({
   tag,
 }) {
   const adminId = await getAdminUserId();
-  const prefix =
-    purpose === MediaPurpose.HOME_HERO
-      ? "home"
-      : purpose === MediaPurpose.COLLECTION
-        ? "collections"
-        : "products";
+  // Must match the folder the server expects for this purpose.
+  const prefix = MediaPurposePrefix[purpose] ?? MediaPurposePrefix[MediaPurpose.PRODUCT];
 
   if (tag) {
     const existing = await MediaAsset.findOne({

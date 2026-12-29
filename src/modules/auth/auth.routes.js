@@ -8,7 +8,10 @@
 import { Router } from "express";
 import { optionalAuth, requireAuth } from "../../middleware/auth.js";
 import { privateNoStore as preventPrivateCaching } from "../../middleware/cachePolicy.js";
-import { requireCsrfToken } from "../../middleware/csrf.js";
+import {
+  requireAdminCsrfToken,
+  requireCsrfToken,
+} from "../../middleware/csrf.js";
 import {
   authLimiter,
   passwordResetLimiter,
@@ -22,6 +25,8 @@ import {
   login,
   googleLogin,
   adminLogin,
+  adminLogout,
+  adminRefresh,
   logout,
   logoutAll,
   refresh,
@@ -103,6 +108,16 @@ authRoutes.post(
  */
 authRoutes.post("/auth/refresh", authLimiter, requireCsrfToken, refresh);
 authRoutes.post("/auth/logout", requireCsrfToken, logout);
+
+// The admin session has its own cookie pair, refresh and logout, so it never
+// interferes with a customer signed in on the same browser.
+authRoutes.post(
+  "/auth/admin/refresh",
+  authLimiter,
+  requireAdminCsrfToken,
+  adminRefresh,
+);
+authRoutes.post("/auth/admin/logout", requireAdminCsrfToken, adminLogout);
 
 authRoutes.post(
   "/auth/forgot-password",

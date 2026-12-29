@@ -58,6 +58,7 @@ export const createUploadIntentSchema = strictObject({
       MediaPurpose.PRODUCT,
       MediaPurpose.HOME_HERO,
       MediaPurpose.COLLECTION,
+      MediaPurpose.CATEGORY,
     ])
     .default(MediaPurpose.PRODUCT),
   fileName: safeFileName,
@@ -75,7 +76,7 @@ export const createUploadIntentSchema = strictObject({
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ["type"],
-      message: "Home hero and collection media must be images.",
+      message: "Home hero, collection and category media must be images.",
     });
   }
 });

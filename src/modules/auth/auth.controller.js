@@ -9,8 +9,10 @@
  * ever written to the response body. Neither crosses over.
  */
 import {
-  CSRF_COOKIE_NAME,
+  ADMIN_REFRESH_COOKIE_NAME,
+  AuthAudience,
   REFRESH_COOKIE_NAME,
+  authCookieNames,
   clearCsrfCookieOptions,
   clearRefreshCookieOptions,
   csrfCookieOptions,
@@ -29,13 +31,25 @@ import { createCsrfToken } from "./token.service.js";
  * putting it in a readable cookie would be storing a credential where a script
  * could find it (see docs/DECISIONS.md D2).
  */
+/** Admin accounts use the admin cookie pair; everyone else the customer pair. */
+function audienceForRole(role) {
+  return role === UserRole.ADMIN ? AuthAudience.ADMIN : AuthAudience.CUSTOMER;
+}
+
+function clearAuthCookies(res, audience) {
+  const names = authCookieNames(audience);
+  res.clearCookie(names.refresh, clearRefreshCookieOptions());
+  res.clearCookie(names.csrf, clearCsrfCookieOptions());
+}
+
 function completeAuthentication(
   res,
   { user, accessToken, expiresInSeconds, refreshToken },
 ) {
+  const names = authCookieNames(audienceForRole(user.role));
   const csrfToken = createCsrfToken();
-  res.cookie(REFRESH_COOKIE_NAME, refreshToken, refreshCookieOptions());
-  res.cookie(CSRF_COOKIE_NAME, csrfToken, csrfCookieOptions());
+  res.cookie(names.refresh, refreshToken, refreshCookieOptions());
+  res.cookie(names.csrf, csrfToken, csrfCookieOptions());
 
   return {
     user: user.toPublicProfile(),
@@ -82,11 +96,34 @@ export const adminLogin = asyncHandler(async (req, res) => {
  * HttpOnly cookie prevents.
  */
 export const refresh = asyncHandler(async (req, res) => {
-  const result = await authService.refresh(
-    req.cookies?.[REFRESH_COOKIE_NAME],
-    req.serviceContext,
-  );
-  sendSuccess(res, completeAuthentication(res, result));
+  try {
+    const result = await authService.refresh(
+      req.cookies?.[REFRESH_COOKIE_NAME],
+      req.serviceContext,
+      { requiredRole: UserRole.USER },
+    );
+    sendSuccess(res, completeAuthentication(res, result));
+  } catch (error) {
+    // A dead or wrong-audience customer cookie is removed so the browser
+    // stops presenting it.
+    clearAuthCookies(res, AuthAudience.CUSTOMER);
+    throw error;
+  }
+});
+
+/** POST /auth/admin/refresh — PUBLIC (admin refresh cookie + admin CSRF token) */
+export const adminRefresh = asyncHandler(async (req, res) => {
+  try {
+    const result = await authService.refresh(
+      req.cookies?.[ADMIN_REFRESH_COOKIE_NAME],
+      req.serviceContext,
+      { requiredRole: UserRole.ADMIN },
+    );
+    sendSuccess(res, completeAuthentication(res, result));
+  } catch (error) {
+    clearAuthCookies(res, AuthAudience.ADMIN);
+    throw error;
+  }
 });
 
 /**
@@ -97,10 +134,14 @@ export const refresh = asyncHandler(async (req, res) => {
  */
 export const logout = asyncHandler(async (req, res) => {
   await authService.logout(req.cookies?.[REFRESH_COOKIE_NAME]);
+  clearAuthCookies(res, AuthAudience.CUSTOMER);
+  sendSuccess(res, { signedOut: true });
+});
 
-  res.clearCookie(REFRESH_COOKIE_NAME, clearRefreshCookieOptions());
-  res.clearCookie(CSRF_COOKIE_NAME, clearCsrfCookieOptions());
-
+/** POST /auth/admin/logout — signs out the admin session only. */
+export const adminLogout = asyncHandler(async (req, res) => {
+  await authService.logout(req.cookies?.[ADMIN_REFRESH_COOKIE_NAME]);
+  clearAuthCookies(res, AuthAudience.ADMIN);
   sendSuccess(res, { signedOut: true });
 });
 
@@ -138,8 +179,7 @@ export const forgotPassword = asyncHandler(async (req, res) => {
 export const resetPassword = asyncHandler(async (req, res) => {
   await authService.resetPassword(req.body, req.serviceContext);
 
-  res.clearCookie(REFRESH_COOKIE_NAME, clearRefreshCookieOptions());
-  res.clearCookie(CSRF_COOKIE_NAME, clearCsrfCookieOptions());
+  clearAuthCookies(res, AuthAudience.CUSTOMER);
 
   sendSuccess(res, {
     message:
@@ -178,8 +218,7 @@ export const changePassword = asyncHandler(async (req, res) => {
     req.serviceContext,
   );
 
-  res.clearCookie(REFRESH_COOKIE_NAME, clearRefreshCookieOptions());
-  res.clearCookie(CSRF_COOKIE_NAME, clearCsrfCookieOptions());
+  clearAuthCookies(res, audienceForRole(req.user.role));
 
   sendSuccess(res, {
     message: "Your password has been changed. Please sign in again.",
@@ -193,8 +232,7 @@ export const logoutAll = asyncHandler(async (req, res) => {
     req: req.serviceContext,
   });
 
-  res.clearCookie(REFRESH_COOKIE_NAME, clearRefreshCookieOptions());
-  res.clearCookie(CSRF_COOKIE_NAME, clearCsrfCookieOptions());
+  clearAuthCookies(res, audienceForRole(req.user.role));
 
   sendSuccess(res, { signedOut: true, ...result });
 });

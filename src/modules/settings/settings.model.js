@@ -8,6 +8,7 @@ import {
 } from "../../utils/schema.js";
 import { ProductMediaType } from "../products/product.model.js";
 import { cloudinaryMediaError } from "../products/cloudinaryMedia.js";
+import { HOME_SECTION_KEYS, WHY_SHOP_ICONS } from "./homePageDefaults.js";
 
 export const SETTINGS_SINGLETON_KEY = "SITE";
 
@@ -200,6 +201,58 @@ imageAttachmentSchema.pre("validate", function validateCloudinaryMetadata() {
   if (message) this.invalidate("url", message);
 });
 
+// Editable home-page copy. Every block is optional: the public DTO fills any
+// gaps from homePageDefaults.js, so a half-edited page never renders empty.
+const STRICT = { strict: "throw", _id: false, versionKey: false };
+
+const homePageSchema = new mongoose.Schema(
+  {
+    hero: new mongoose.Schema(
+      {
+        eyebrow: shortText({ max: 60 }),
+        headline: shortText({ max: 120 }),
+        subtitle: shortText({ max: 260 }),
+        primaryLabel: shortText({ max: 30 }),
+        primaryLink: shortText({ max: 300 }),
+        secondaryLabel: shortText({ max: 30 }),
+        secondaryLink: shortText({ max: 300 }),
+        badges: [shortText({ max: 40 })],
+      },
+      STRICT,
+    ),
+    sections: [
+      new mongoose.Schema(
+        {
+          key: { type: String, required: true, enum: HOME_SECTION_KEYS },
+          enabled: { type: Boolean, required: true, default: true },
+          kicker: shortText({ max: 60 }),
+          title: shortText({ max: 100 }),
+          description: shortText({ max: 260 }),
+        },
+        STRICT,
+      ),
+    ],
+    customStudio: new mongoose.Schema(
+      {
+        steps: [shortText({ max: 40 })],
+        buttonLabel: shortText({ max: 30 }),
+      },
+      STRICT,
+    ),
+    whyShop: [
+      new mongoose.Schema(
+        {
+          icon: { type: String, enum: WHY_SHOP_ICONS, default: "stitch" },
+          title: shortText({ max: 40 }),
+          body: shortText({ max: 120 }),
+        },
+        STRICT,
+      ),
+    ],
+  },
+  STRICT,
+);
+
 const settingsSchema = createSchema(
   {
     key: {
@@ -241,6 +294,8 @@ const settingsSchema = createSchema(
     },
     homeHeroMedia: { type: imageAttachmentSchema, default: null },
     homeBackgroundMedia: { type: imageAttachmentSchema, default: null },
+    customStudioMedia: { type: imageAttachmentSchema, default: null },
+    homePage: { type: homePageSchema, default: undefined },
   },
   { collection: "siteSettings" },
 );
@@ -293,5 +348,6 @@ settingsSchema.pre(
 
 settingsSchema.index({ "homeHeroMedia.assetId": 1 });
 settingsSchema.index({ "homeBackgroundMedia.assetId": 1 });
+settingsSchema.index({ "customStudioMedia.assetId": 1 });
 
 export const SiteSettings = registerModel("SiteSettings", settingsSchema);

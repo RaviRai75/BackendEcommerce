@@ -16,7 +16,11 @@
  *      cannot be forged by page JavaScript, so an unexpected origin is refused
  *      outright.
  */
-import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from '../config/cookies.js';
+import {
+  ADMIN_CSRF_COOKIE_NAME,
+  CSRF_COOKIE_NAME,
+  CSRF_HEADER_NAME,
+} from '../config/cookies.js';
 import { env } from '../config/env.js';
 import { AppError } from '../utils/AppError.js';
 import { ErrorCode } from '../utils/errorCodes.js';
@@ -30,8 +34,9 @@ const log = createLogger('csrf');
  *
  * @type {import('express').RequestHandler}
  */
-export function requireCsrfToken(req, _res, next) {
-  const cookieToken = req.cookies?.[CSRF_COOKIE_NAME];
+function csrfGuard(cookieName) {
+  return function requireCsrf(req, _res, next) {
+  const cookieToken = req.cookies?.[cookieName];
   const headerToken = req.get(CSRF_HEADER_NAME);
 
   // --- Origin / Referer -----------------------------------------------------
@@ -87,4 +92,11 @@ export function requireCsrfToken(req, _res, next) {
   }
 
   next();
+  };
 }
+
+/** Customer refresh and logout: checks the customer CSRF cookie. */
+export const requireCsrfToken = csrfGuard(CSRF_COOKIE_NAME);
+
+/** Admin refresh and logout: checks the admin CSRF cookie. */
+export const requireAdminCsrfToken = csrfGuard(ADMIN_CSRF_COOKIE_NAME);

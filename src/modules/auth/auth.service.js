@@ -439,6 +439,12 @@ export const authService = {
         log.warn({ userId: user._id.toString() }, "Google login attempt on suspended account");
         throw new AppError(ErrorCode.INVALID_CREDENTIALS);
       }
+      // Google sign-in is the customer entry point. The admin signs in only
+      // through /auth/admin/login with a password.
+      if (user.role !== UserRole.USER) {
+        log.warn({ userId: user._id.toString() }, "Google login attempt on a non-customer account");
+        throw new AppError(ErrorCode.INVALID_CREDENTIALS);
+      }
 
       const updates = {
         failedLoginAttempts: 0,
@@ -522,7 +528,7 @@ export const authService = {
    * @param {string} refreshToken
    * @param {import('express').Request} [req]
    */
-  async refresh(refreshToken, req) {
+  async refresh(refreshToken, req, { requiredRole } = {}) {
     if (!refreshToken) {
       throw new AppError(ErrorCode.UNAUTHENTICATED, {
         message: "Please sign in to continue.",
@@ -608,6 +614,17 @@ export const authService = {
     // A bulk revocation increments the user's security epoch before sweeping
     // sessions. A claimed token from an older epoch must never adopt the new one.
     if (session.tokenVersion !== user.tokenVersion) {
+      throw new AppError(ErrorCode.SESSION_EXPIRED);
+    }
+
+    // Customer and admin sessions refresh through their own endpoints. A
+    // session presented at the wrong one (for example an admin session left in
+    // the customer cookie by an older build) is spent and refused.
+    if (requiredRole && user.role !== requiredRole) {
+      log.warn(
+        { userId: user._id.toString(), role: user.role, requiredRole },
+        "refresh presented at the wrong audience endpoint",
+      );
       throw new AppError(ErrorCode.SESSION_EXPIRED);
     }
 

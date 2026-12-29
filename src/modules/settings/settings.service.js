@@ -14,6 +14,102 @@ import {
   SETTINGS_SINGLETON_KEY,
   SiteSettings,
 } from "./settings.model.js";
+import { cloneDefaultHomePage } from "./homePageDefaults.js";
+
+/** Value to use: the stored text when it has content, otherwise the default. */
+const textOr = (stored, fallback) =>
+  typeof stored === "string" && stored.trim() !== "" ? stored : fallback;
+
+/** Section list: stored order first, then any section not stored yet. */
+function mergeHomeSections(storedSections, defaultSections) {
+  const byKey = new Map(defaultSections.map((item) => [item.key, item]));
+  const result = [];
+  const seen = new Set();
+  for (const item of storedSections ?? []) {
+    const base = byKey.get(item?.key);
+    if (!base || seen.has(item.key)) continue;
+    seen.add(item.key);
+    result.push({
+      key: base.key,
+      enabled: item.enabled !== false,
+      kicker: typeof item.kicker === "string" ? item.kicker : base.kicker,
+      title: textOr(item.title, base.title),
+      description:
+        typeof item.description === "string"
+          ? item.description
+          : base.description,
+    });
+  }
+  for (const base of defaultSections) {
+    if (!seen.has(base.key)) result.push({ ...base });
+  }
+  return result;
+}
+
+/**
+ * The home-page copy the storefront renders: whatever the admin saved, with
+ * defaults filling every gap. Always complete, so the page never renders empty.
+ */
+function homePageDto(stored) {
+  const defaults = cloneDefaultHomePage();
+  const hero = stored?.hero;
+  return {
+    hero: hero
+      ? {
+          eyebrow:
+            typeof hero.eyebrow === "string" ? hero.eyebrow : defaults.hero.eyebrow,
+          headline: textOr(hero.headline, defaults.hero.headline),
+          subtitle:
+            typeof hero.subtitle === "string"
+              ? hero.subtitle
+              : defaults.hero.subtitle,
+          primaryLabel: textOr(hero.primaryLabel, defaults.hero.primaryLabel),
+          primaryLink: textOr(hero.primaryLink, defaults.hero.primaryLink),
+          secondaryLabel:
+            typeof hero.secondaryLabel === "string"
+              ? hero.secondaryLabel
+              : defaults.hero.secondaryLabel,
+          secondaryLink:
+            typeof hero.secondaryLink === "string"
+              ? hero.secondaryLink
+              : defaults.hero.secondaryLink,
+          badges: Array.isArray(hero.badges) ? [...hero.badges] : defaults.hero.badges,
+        }
+      : defaults.hero,
+    sections: mergeHomeSections(stored?.sections, defaults.sections),
+    customStudio: {
+      steps:
+        stored?.customStudio?.steps?.length > 0
+          ? [...stored.customStudio.steps]
+          : defaults.customStudio.steps,
+      buttonLabel: textOr(
+        stored?.customStudio?.buttonLabel,
+        defaults.customStudio.buttonLabel,
+      ),
+    },
+    whyShop:
+      stored?.whyShop?.length > 0
+        ? stored.whyShop.map((item, index) => ({
+            icon: item.icon ?? defaults.whyShop[index]?.icon ?? "stitch",
+            title: item.title ?? "",
+            body: item.body ?? "",
+          }))
+        : defaults.whyShop,
+  };
+}
+
+/** Applies an admin patch (any subset of blocks) on top of what is stored. */
+function nextHomePage(current, patch) {
+  const base = homePageDto(current);
+  return {
+    hero: { ...base.hero, ...(patch.hero ?? {}) },
+    sections: patch.sections
+      ? mergeHomeSections(patch.sections, cloneDefaultHomePage().sections)
+      : base.sections,
+    customStudio: { ...base.customStudio, ...(patch.customStudio ?? {}) },
+    whyShop: patch.whyShop ?? base.whyShop,
+  };
+}
 
 function mediaDto(media, { includeManagement = false } = {}) {
   if (!media) return null;
@@ -75,6 +171,8 @@ function publicSettings(settings) {
     },
     homeHeroMedia: mediaDto(settings?.homeHeroMedia),
     homeBackgroundMedia: mediaDto(settings?.homeBackgroundMedia),
+    customStudioMedia: mediaDto(settings?.customStudioMedia),
+    homePage: homePageDto(settings?.homePage),
   };
 }
 
@@ -87,6 +185,9 @@ function adminSettings(settings) {
       includeManagement: true,
     }),
     homeBackgroundMedia: mediaDto(settings?.homeBackgroundMedia, {
+      includeManagement: true,
+    }),
+    customStudioMedia: mediaDto(settings?.customStudioMedia, {
       includeManagement: true,
     }),
     id: settings?._id?.toString() ?? null,
@@ -112,9 +213,17 @@ function changedFieldPaths(input) {
       fields.push(`loyaltyProgram.${field}`);
     }
   }
+  if (input.homePage) {
+    for (const field of Object.keys(input.homePage)) {
+      fields.push(`homePage.${field}`);
+    }
+  }
   if (Object.hasOwn(input, "homeHeroMedia")) fields.push("homeHeroMedia");
   if (Object.hasOwn(input, "homeBackgroundMedia")) {
     fields.push("homeBackgroundMedia");
+  }
+  if (Object.hasOwn(input, "customStudioMedia")) {
+    fields.push("customStudioMedia");
   }
   return fields;
 }
@@ -195,6 +304,13 @@ export const settingsService = {
           purpose: MediaPurpose.HOME_HERO,
           session,
           label: "home background media",
+        });
+      }
+      if (input.customStudioMedia) {
+        await mediaService.assertReadyMedia(input.customStudioMedia, {
+          purpose: MediaPurpose.HOME_HERO,
+          session,
+          label: "custom studio photo",
         });
       }
 
@@ -278,11 +394,20 @@ export const settingsService = {
       if (input.loyaltyProgram) {
         update.$set.loyaltyProgram = loyaltyProgram;
       }
+      if (input.homePage) {
+        update.$set.homePage = nextHomePage(
+          current?.toObject?.().homePage,
+          input.homePage,
+        );
+      }
       if (Object.hasOwn(input, "homeHeroMedia")) {
         update.$set.homeHeroMedia = input.homeHeroMedia;
       }
       if (Object.hasOwn(input, "homeBackgroundMedia")) {
         update.$set.homeBackgroundMedia = input.homeBackgroundMedia;
+      }
+      if (Object.hasOwn(input, "customStudioMedia")) {
+        update.$set.customStudioMedia = input.customStudioMedia;
       }
 
       return SiteSettings.findOneAndUpdate(

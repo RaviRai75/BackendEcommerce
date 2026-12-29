@@ -1,4 +1,15 @@
 import { Category, CategoryStatus } from "../../src/modules/categories/category.model.js";
+import { MediaPurpose } from "../../src/modules/media/mediaAsset.model.js";
+import { ensureMediaAsset, seedImagePath } from "./mediaHelper.js";
+
+/** Demo photo for each category's round "Shop by category" tile. */
+const CATEGORY_IMAGES = {
+  "langa-blouse": { file: "kids-velvet-choli-set.png", alt: "Langa blouse set for a little girl" },
+  "pattu-pavadai": { file: "kids-pattu-pavadai.jpg", alt: "Little girl in a silk pattu pavadai" },
+  "pattu-gowns": { file: "kids-festive-outfit.png", alt: "Festive silk gown for girls" },
+  "langa-davani": { file: "kids-festive-outfit.png", alt: "Langa davani half-saree set for girls" },
+  frocks: { file: "kids-pattu-pavadai.jpg", alt: "Festive frock for a little girl" },
+};
 
 /*
  * DEMO DATA (§69) — placeholder kidswear categories for development.
@@ -125,18 +136,31 @@ export const categoriesSeeder = {
     let unchanged = 0;
 
     for (const item of CATEGORIES) {
+      const photo = CATEGORY_IMAGES[item.slug];
+      const image = photo
+        ? await ensureMediaAsset({
+            sourceUrl: seedImagePath(photo.file),
+            purpose: MediaPurpose.CATEGORY,
+            altText: photo.alt,
+            tag: `kids-cat-${item.slug}`,
+          })
+        : null;
+
       const existing = await Category.findOne({ slug: item.slug });
       if (!existing) {
-        await Category.create(item);
+        await Category.create({ ...item, image });
         created++;
       } else {
         const differs =
           existing.name !== item.name ||
           existing.status !== item.status ||
           existing.sortOrder !== item.sortOrder;
+        // Fill a missing photo, but never replace one the admin uploaded.
+        const needsImage = Boolean(image) && !existing.image?.url;
 
-        if (differs) {
+        if (differs || needsImage) {
           Object.assign(existing, item);
+          if (needsImage) existing.image = image;
           await existing.save();
           updated++;
         } else {

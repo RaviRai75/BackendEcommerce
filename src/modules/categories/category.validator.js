@@ -8,6 +8,7 @@ import {
   strictObject,
 } from "../../validators/common.js";
 import { customizationDefinitionValidator } from "../customization/customizationConfig.js";
+import { verifiedImageAttachmentSchema } from "../media/media.validator.js";
 import { CategoryStatus } from "./category.model.js";
 
 const nameSchema = z.string().trim().min(2).max(100);
@@ -26,6 +27,7 @@ const categoryShape = {
   seo: seoSchema,
   customization: customizationDefinitionValidator.optional(),
   sizeGuideId: objectIdSchema.nullable().optional(),
+  image: verifiedImageAttachmentSchema.nullable().optional(),
   sortOrder: z.coerce.number().int().min(0).max(100_000).optional(),
 };
 

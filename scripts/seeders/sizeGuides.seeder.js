@@ -1,90 +1,121 @@
+import mongoose from "mongoose";
 import { SizeGuide } from "../../src/modules/sizeGuides/sizeGuide.model.js";
+import { Category } from "../../src/modules/categories/category.model.js";
 
-const SIZE_GUIDES = [
-  {
-    slug: "kurti-suit-size-chart",
-    snapshot: {
-      title: "Women's Ethnic Kurti & Suit Size Chart",
-      summary: "Standard garment measurements in inches for kurtis, suits, and anarkalis.",
-      notes: "Measurements reflect actual garment dimensions. For a relaxed fit, choose one size larger than your body measurements.",
-      showOnStandalone: true,
-      columns: [
-        { key: "bust", label: "Bust (in)" },
-        { key: "waist", label: "Waist (in)" },
-        { key: "hip", label: "Hip (in)" },
-        { key: "length", label: "Kurti Length (in)" },
-      ],
-      rows: [
-        { sizeKey: "xs", label: "XS (34)", cells: ["34", "30", "38", "44"] },
-        { sizeKey: "s", label: "Small (36)", cells: ["36", "32", "40", "44"] },
-        { sizeKey: "m", label: "Medium (38)", cells: ["38", "34", "42", "45"] },
-        { sizeKey: "l", label: "Large (40)", cells: ["40", "36", "44", "45"] },
-        { sizeKey: "xl", label: "XL (42)", cells: ["42", "38", "46", "46"] },
-        { sizeKey: "xxl", label: "XXL (44)", cells: ["44", "40", "48", "46"] },
-      ],
-    },
+/*
+ * DEMO DATA — one age-based size chart for the kidswear catalogue.
+ * The measurements are a typical guide for Indian kidswear, not measured
+ * from real garments; replace them in Admin → Size guides.
+ */
+const KIDS_GUIDE = {
+  slug: "kids-age-size-chart",
+  snapshot: {
+    title: "Kids Size Chart (by age)",
+    summary: "Approximate garment measurements in inches for langa blouse, pattu pavadai and frocks.",
+    notes:
+      "Children grow at different rates, so check her chest and length against the chart. If she is between two sizes, choose the larger one. We can also stitch to her measurements.",
+    showOnStandalone: true,
+    columns: [
+      { key: "chest", label: "Chest (in)" },
+      { key: "waist", label: "Waist (in)" },
+      { key: "skirt-length", label: "Skirt length (in)" },
+      { key: "blouse-length", label: "Blouse length (in)" },
+    ],
+    rows: [
+      { sizeKey: "0-3-months", label: "0-3 Months", cells: ["16", "16", "12", "7"] },
+      { sizeKey: "3-6-months", label: "3-6 Months", cells: ["17", "17", "13", "7.5"] },
+      { sizeKey: "6-12-months", label: "6-12 Months", cells: ["18", "18", "15", "8"] },
+      { sizeKey: "1-year", label: "1 Year", cells: ["19", "19", "17", "8.5"] },
+      { sizeKey: "2-years", label: "2 Years", cells: ["20", "20", "19", "9"] },
+      { sizeKey: "3-years", label: "3 Years", cells: ["21", "20.5", "21", "9.5"] },
+      { sizeKey: "4-years", label: "4 Years", cells: ["22", "21", "23", "10"] },
+      { sizeKey: "5-years", label: "5 Years", cells: ["23", "21.5", "25", "10.5"] },
+      { sizeKey: "6-years", label: "6 Years", cells: ["24", "22", "27", "11"] },
+      { sizeKey: "8-years", label: "8 Years", cells: ["26", "23", "30", "12"] },
+      { sizeKey: "10-years", label: "10 Years", cells: ["28", "24", "33", "13"] },
+      { sizeKey: "12-years", label: "12 Years", cells: ["30", "25", "36", "14"] },
+    ],
   },
-  {
-    slug: "saree-blouse-size-chart",
-    snapshot: {
-      title: "Saree Blouse Tailoring Guide",
-      summary: "Standard stitched blouse measurements for pure silk and festive sarees.",
-      notes: "All blouses include 2-inch side seam margins for easy alteration at home.",
-      showOnStandalone: true,
-      columns: [
-        { key: "bust", label: "Bust (in)" },
-        { key: "underbust", label: "Under Bust (in)" },
-        { key: "blouse-length", label: "Blouse Length (in)" },
-        { key: "armhole", label: "Armhole (in)" },
-      ],
-      rows: [
-        { sizeKey: "size-32", label: "Size 32", cells: ["32", "27", "14", "15"] },
-        { sizeKey: "size-34", label: "Size 34", cells: ["34", "29", "14.5", "15.5"] },
-        { sizeKey: "size-36", label: "Size 36", cells: ["36", "31", "15", "16"] },
-        { sizeKey: "size-38", label: "Size 38", cells: ["38", "33", "15.5", "16.5"] },
-        { sizeKey: "size-40", label: "Size 40", cells: ["40", "35", "16", "17"] },
-        { sizeKey: "size-42", label: "Size 42", cells: ["42", "37", "16.5", "17.5"] },
-      ],
-    },
-  },
+};
+
+/** Old adult demo charts that do not fit a kidswear shop. */
+const RETIRED_SLUGS = ["kurti-suit-size-chart", "saree-blouse-size-chart"];
+
+/** Kids categories that should show the kids chart. */
+const KIDS_CATEGORY_SLUGS = [
+  "langa-blouse",
+  "pattu-pavadai",
+  "pattu-gowns",
+  "langa-davani",
+  "frocks",
 ];
+
+async function isInUse(guideId) {
+  const db = mongoose.connection.db;
+  const [categories, products] = await Promise.all([
+    Category.exists({ sizeGuide: guideId }),
+    db.collection("products").findOne({
+      $or: [{ sizeGuide: guideId }, { "sizeGuide.guide": guideId }, { "sizeGuide.sizeGuide": guideId }],
+    }),
+  ]);
+  return Boolean(categories || products);
+}
 
 export const sizeGuidesSeeder = {
   name: "sizeGuides",
   kind: "demo",
-  description: "Standard ethnic garment size charts and blouse tailoring guides",
+  description: "Kids age-based size chart, linked to the kidswear categories",
 
   async run() {
     let created = 0;
     let updated = 0;
     let unchanged = 0;
+    let removed = 0;
 
-    for (const item of SIZE_GUIDES) {
-      const docData = {
-        slug: item.slug,
-        draft: item.snapshot,
-        published: item.snapshot,
+    // 1. Remove the old adult charts, but only if nothing uses them.
+    for (const slug of RETIRED_SLUGS) {
+      const old = await SizeGuide.findOne({ slug });
+      if (old && !(await isInUse(old._id))) {
+        await SizeGuide.deleteOne({ _id: old._id });
+        removed++;
+      }
+    }
+
+    // 2. Create the kids chart once. Never overwrite an edited chart.
+    let guide = await SizeGuide.findOne({ slug: KIDS_GUIDE.slug });
+    if (!guide) {
+      guide = await SizeGuide.create({
+        slug: KIDS_GUIDE.slug,
+        draft: KIDS_GUIDE.snapshot,
+        published: KIDS_GUIDE.snapshot,
         draftRevision: 1,
         publishedRevision: 1,
         draftUpdatedAt: new Date(),
         publishedAt: new Date(),
-      };
-
-      const existing = await SizeGuide.findOne({ slug: item.slug });
-      if (!existing) {
-        await SizeGuide.create(docData);
-        created++;
-      } else {
-        Object.assign(existing, docData);
-        await existing.save();
-        updated++;
-      }
+      });
+      created++;
+    } else {
+      unchanged++;
     }
 
-    return { created, updated, unchanged };
+    // 3. Link kids categories that have no size chart yet.
+    const result = await Category.updateMany(
+      { slug: { $in: KIDS_CATEGORY_SLUGS }, sizeGuide: null },
+      { $set: { sizeGuide: guide._id }, $inc: { __v: 1 } },
+    );
+    updated += result.modifiedCount;
+
+    return { created, updated, unchanged, removed };
   },
 
   async purge() {
-    return { removed: 0 };
+    const guide = await SizeGuide.findOne({ slug: KIDS_GUIDE.slug });
+    if (!guide) return { removed: 0 };
+    await Category.updateMany(
+      { sizeGuide: guide._id },
+      { $set: { sizeGuide: null }, $inc: { __v: 1 } },
+    );
+    await SizeGuide.deleteOne({ _id: guide._id });
+    return { removed: 1 };
   },
 };

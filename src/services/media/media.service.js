@@ -13,6 +13,7 @@ import {
   MediaResourceType,
 } from "../../modules/media/mediaAsset.model.js";
 import { Collection } from "../../modules/collections/collection.model.js";
+import { Category } from "../../modules/categories/category.model.js";
 import { SiteSettings } from "../../modules/settings/settings.model.js";
 import {
   Product,
@@ -268,7 +269,14 @@ async function hasPersistedMediaReference(assetId, session = null) {
   const referenceQueries = [
     Product.exists({ "media.assetId": assetId }),
     Collection.exists({ "editorialMedia.assetId": assetId }),
-    SiteSettings.exists({ "homeHeroMedia.assetId": assetId }),
+    Category.exists({ "image.assetId": assetId }),
+    SiteSettings.exists({
+      $or: [
+        { "homeHeroMedia.assetId": assetId },
+        { "homeBackgroundMedia.assetId": assetId },
+        { "customStudioMedia.assetId": assetId },
+      ],
+    }),
     Exchange.exists({ "photos.assetId": assetId }),
     Review.exists({ "photo.assetId": assetId }),
     CustomRequest.exists({ "references.assetId": assetId }),
@@ -290,6 +298,7 @@ async function claimReadyEditorialOrphan(id, { now, cutoff }) {
         $in: [
           MediaPurpose.HOME_HERO,
           MediaPurpose.COLLECTION,
+          MediaPurpose.CATEGORY,
           MediaPurpose.EXCHANGE_REQUEST,
           MediaPurpose.REVIEW,
           MediaPurpose.CUSTOM_REQUEST_REFERENCE,
@@ -534,6 +543,7 @@ export const mediaService = {
         $in: [
           MediaPurpose.HOME_HERO,
           MediaPurpose.COLLECTION,
+          MediaPurpose.CATEGORY,
           MediaPurpose.EXCHANGE_REQUEST,
           MediaPurpose.REVIEW,
           MediaPurpose.CUSTOM_REQUEST_REFERENCE,

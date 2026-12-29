@@ -27,6 +27,26 @@ export const CSRF_COOKIE_NAME = "sanchandana_csrf";
 export const CSRF_HEADER_NAME = "x-csrf-token";
 
 /**
+ * The shop owner's admin session lives in its own cookie pair, so a customer
+ * and the admin can be signed in at the same time in one browser and signing
+ * in or out of one never touches the other.
+ */
+export const ADMIN_REFRESH_COOKIE_NAME = "sanchandana_admin_rt";
+export const ADMIN_CSRF_COOKIE_NAME = "sanchandana_admin_csrf";
+
+export const AuthAudience = Object.freeze({
+  CUSTOMER: "customer",
+  ADMIN: "admin",
+});
+
+/** Cookie names for one audience. */
+export function authCookieNames(audience = AuthAudience.CUSTOMER) {
+  return audience === AuthAudience.ADMIN
+    ? { refresh: ADMIN_REFRESH_COOKIE_NAME, csrf: ADMIN_CSRF_COOKIE_NAME }
+    : { refresh: REFRESH_COOKIE_NAME, csrf: CSRF_COOKIE_NAME };
+}
+
+/**
  * The path the refresh cookie is scoped to. Everything that consumes a refresh
  * token lives under it.
  */
