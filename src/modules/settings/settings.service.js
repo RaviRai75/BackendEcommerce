@@ -291,6 +291,7 @@ export const settingsService = {
 
   async update(input, actor, req) {
     const changedFields = changedFieldPaths(input);
+    const previousAssetIds = [];
     const settings = await withCatalogueWrite(async (session) => {
       if (input.homeHeroMedia) {
         await mediaService.assertReadyMedia(input.homeHeroMedia, {
@@ -318,6 +319,16 @@ export const settingsService = {
         SiteSettings.findOne({ key: SETTINGS_SINGLETON_KEY }),
         session,
       );
+      for (const field of [
+        "homeHeroMedia",
+        "homeBackgroundMedia",
+        "customStudioMedia",
+      ]) {
+        const assetId = current?.[field]?.assetId?.toString();
+        if (assetId && Object.hasOwn(input, field)) {
+          previousAssetIds.push(assetId);
+        }
+      }
       const currentAnnouncement =
         current?.announcement?.authored === true
           ? current.announcement
@@ -432,6 +443,21 @@ export const settingsService = {
       metadata: { changedFields },
       req,
     });
+
+    const retainedAssetIds = new Set(
+      [
+        settings.homeHeroMedia?.assetId?.toString(),
+        settings.homeBackgroundMedia?.assetId?.toString(),
+        settings.customStudioMedia?.assetId?.toString(),
+      ].filter(Boolean),
+    );
+    const detachedAssetIds = previousAssetIds.filter(
+      (id) => !retainedAssetIds.has(id),
+    );
+    if (detachedAssetIds.length > 0) {
+      await mediaService.deleteUnreferencedAssets(detachedAssetIds, actor, req);
+    }
+
     return adminSettings(settings);
   },
 };

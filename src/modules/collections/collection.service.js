@@ -155,9 +155,11 @@ export const collectionService = {
 
   async update(id, input, actor, req) {
     const changedFields = [];
+    let previousAssetId = null;
     const collection = await withCatalogueWrite(async (session) => {
       const document = await inSession(Collection.findById(id), session);
       if (!document) throw AppError.notFound("Collection");
+      previousAssetId = document.editorialMedia?.assetId?.toString() ?? null;
       if (document.status === CollectionStatus.ARCHIVED) {
         throw new AppError(ErrorCode.VALIDATION_ERROR, {
           message: "Archived collections cannot be changed.",
@@ -197,11 +199,24 @@ export const collectionService = {
       metadata: { changedFields },
       req,
     });
+    const nextAssetId = collection.editorialMedia?.assetId?.toString() ?? null;
+    if (
+      Object.hasOwn(input, "editorialMedia") &&
+      previousAssetId &&
+      previousAssetId !== nextAssetId
+    ) {
+      await mediaService.deleteUnreferencedAssets(
+        [previousAssetId],
+        actor,
+        req,
+      );
+    }
     return adminCollection(collection);
   },
 
   async setStatus(id, status, actor, req) {
     let changed = false;
+    let archivedAssetId = null;
     const collection = await withCatalogueWrite(async (session) => {
       const document = await inSession(Collection.findById(id), session);
       if (!document) throw AppError.notFound("Collection");
@@ -227,6 +242,10 @@ export const collectionService = {
         status === CollectionStatus.PUBLISHED ? new Date() : undefined;
       document.archivedAt =
         status === CollectionStatus.ARCHIVED ? new Date() : undefined;
+      if (status === CollectionStatus.ARCHIVED && document.editorialMedia?.assetId) {
+        archivedAssetId = document.editorialMedia.assetId.toString();
+        document.editorialMedia = null;
+      }
       await document.save(saveOptions(session));
 
       changed = true;
@@ -243,6 +262,13 @@ export const collectionService = {
         metadata: { status },
         req,
       });
+    }
+    if (archivedAssetId) {
+      await mediaService.deleteUnreferencedAssets(
+        [archivedAssetId],
+        actor,
+        req,
+      );
     }
     return adminCollection(collection);
   },

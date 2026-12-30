@@ -177,9 +177,11 @@ export const categoryService = {
       changedFields.push("sizeGuide");
     }
 
+    let previousAssetId = null;
     const category = await withCatalogueWrite(async (session) => {
       const current = await inSession(Category.findById(id), session);
       if (!current) throw AppError.notFound("Category");
+      previousAssetId = current.image?.assetId?.toString() ?? null;
       if (current.__v !== input.expectedRevision) {
         throw new AppError(ErrorCode.STOCK_CHANGED, {
           message:
@@ -223,12 +225,25 @@ export const categoryService = {
       metadata: { changedFields },
       req,
     });
+    const nextAssetId = category.image?.assetId?.toString() ?? null;
+    if (
+      Object.hasOwn(input, "image") &&
+      previousAssetId &&
+      previousAssetId !== nextAssetId
+    ) {
+      await mediaService.deleteUnreferencedAssets(
+        [previousAssetId],
+        actor,
+        req,
+      );
+    }
     return adminCategory(category);
   },
 
   async setStatus(id, input, actor, req) {
     const { status, expectedRevision } = input;
     let changed = false;
+    let archivedAssetId = null;
     const category = await withCatalogueWrite(async (session) => {
       const document = await inSession(
         Category.findOne({ _id: id, __v: expectedRevision }),
@@ -264,6 +279,10 @@ export const categoryService = {
         status === CategoryStatus.PUBLISHED ? new Date() : undefined;
       document.archivedAt =
         status === CategoryStatus.ARCHIVED ? new Date() : undefined;
+      if (status === CategoryStatus.ARCHIVED && document.image?.assetId) {
+        archivedAssetId = document.image.assetId.toString();
+        document.image = null;
+      }
       document.increment();
       await document.save(saveOptions(session));
 
@@ -281,6 +300,13 @@ export const categoryService = {
         metadata: { status },
         req,
       });
+    }
+    if (archivedAssetId) {
+      await mediaService.deleteUnreferencedAssets(
+        [archivedAssetId],
+        actor,
+        req,
+      );
     }
     return adminCategory(category);
   },

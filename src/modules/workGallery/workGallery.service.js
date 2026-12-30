@@ -10,6 +10,7 @@
  *   remove  — admin hard-deletes a photo
  */
 import { AppError } from "../../utils/AppError.js";
+import { mediaService } from "../../services/media/media.service.js";
 import { WorkGalleryPhoto } from "./workGalleryPhoto.model.js";
 
 function photoDto(doc) {
@@ -93,9 +94,10 @@ export const workGalleryService = {
     return this.listAll();
   },
 
-  /** Admin: permanently delete one photo. */
-  async remove(id) {
+  /** Admin: permanently delete one photo and remove it from Cloudinary. */
+  async remove(id, actor = null, req = null) {
     const photo = await WorkGalleryPhoto.findByIdAndDelete(id).lean();
     if (!photo) throw AppError.notFound("Gallery photo");
+    await mediaService.deleteByPublicId(photo.publicId, actor, req);
   },
 };

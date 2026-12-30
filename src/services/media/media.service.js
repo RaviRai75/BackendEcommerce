@@ -29,6 +29,7 @@ import { cloudinaryProvider } from "./cloudinary.adapter.js";
 import { Exchange } from "../../modules/exchanges/exchange.model.js";
 import { CustomRequest } from "../../modules/customization/customRequest.model.js";
 import { Review } from "../../modules/reviews/review.model.js";
+import { WorkGalleryPhoto } from "../../modules/workGallery/workGalleryPhoto.model.js";
 
 const log = createLogger("media");
 const INTENT_TTL_MS = 10 * 60 * 1000;
@@ -265,7 +266,11 @@ async function rejectUploadedAsset(asset, error) {
   throw error;
 }
 
-async function hasPersistedMediaReference(assetId, session = null) {
+async function hasPersistedMediaReference(
+  assetId,
+  session = null,
+  publicId = null,
+) {
   const referenceQueries = [
     Product.exists({ "media.assetId": assetId }),
     Collection.exists({ "editorialMedia.assetId": assetId }),
@@ -281,6 +286,9 @@ async function hasPersistedMediaReference(assetId, session = null) {
     Review.exists({ "photo.assetId": assetId }),
     CustomRequest.exists({ "references.assetId": assetId }),
   ];
+  if (publicId) {
+    referenceQueries.push(WorkGalleryPhoto.exists({ publicId }));
+  }
   for (const query of referenceQueries) {
     if (session) query.session(session);
     if (await query) return true;
@@ -310,7 +318,7 @@ async function claimReadyEditorialOrphan(id, { now, cutoff }) {
     if (session) query.session(session);
     const asset = await query;
     if (!asset) return;
-    if (await hasPersistedMediaReference(asset._id, session)) {
+    if (await hasPersistedMediaReference(asset._id, session, asset.publicId)) {
       asset.reconciliationCheckedAt = now;
       await asset.save(session ? { session } : undefined);
       return;
@@ -667,7 +675,7 @@ export const mediaService = {
       }
       if (
         asset.status === MediaAssetStatus.READY &&
-        (await hasPersistedMediaReference(asset._id, session))
+        (await hasPersistedMediaReference(asset._id, session, asset.publicId))
       ) {
         throw new AppError(ErrorCode.MEDIA_IN_USE);
       }
@@ -738,6 +746,72 @@ export const mediaService = {
     }
 
     return { id: asset._id.toString(), status: asset.status };
+  },
+
+  /**
+   * Best-effort cleanup for assets detached, replaced, or archived by an admin
+   * action. Never rejects the primary mutation if the provider is transiently
+   * unavailable; in-use assets are safely skipped.
+   */
+  async deleteUnreferencedAssets(assetIds, actor, req) {
+    const uniqueIds = [
+      ...new Set(
+        (assetIds ?? [])
+          .map((id) => id?.toString?.() ?? id)
+          .filter((id) => typeof id === "string" && id.length > 0),
+      ),
+    ];
+    for (const assetId of uniqueIds) {
+      try {
+        await this.deleteAsset(assetId, actor, req);
+      } catch (error) {
+        if (
+          error?.code === ErrorCode.MEDIA_IN_USE ||
+          error?.code === ErrorCode.NOT_FOUND
+        ) {
+          continue;
+        }
+        log.warn(
+          { err: error, assetId },
+          "automatic Cloudinary cleanup failed; asset left for reconciliation",
+        );
+      }
+    }
+  },
+
+  /**
+   * Best-effort cleanup for gallery/publicId-referenced images when removed.
+   * Prefers MediaAsset deletion so audit & status records remain consistent,
+   * and falls back to direct Cloudinary removal for unindexed legacy photos.
+   */
+  async deleteByPublicId(publicId, actor, req) {
+    if (!publicId) return;
+    try {
+      if (await WorkGalleryPhoto.exists({ publicId })) return;
+
+      const assets = await MediaAsset.find({
+        publicId,
+        status: { $ne: MediaAssetStatus.DELETED },
+      })
+        .select("_id")
+        .lean();
+
+      if (assets.length > 0) {
+        await this.deleteUnreferencedAssets(
+          assets.map((item) => item._id.toString()),
+          actor,
+          req,
+        );
+        return;
+      }
+
+      await cloudinaryProvider.deleteAsset(publicId, MediaResourceType.IMAGE);
+    } catch (error) {
+      log.warn(
+        { err: error, publicId },
+        "automatic Cloudinary cleanup by publicId failed",
+      );
+    }
   },
 
   async assertReadyMedia(

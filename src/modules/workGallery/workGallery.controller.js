@@ -33,6 +33,6 @@ export const reorderPhotos = asyncHandler(async (req, res) => {
 
 /** DELETE /admin/gallery/photos/:id */
 export const removePhoto = asyncHandler(async (req, res) => {
-  await workGalleryService.remove(req.params.id);
+  await workGalleryService.remove(req.params.id, req.user, req);
   sendNoContent(res);
 });

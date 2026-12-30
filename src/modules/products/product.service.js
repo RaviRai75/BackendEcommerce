@@ -989,9 +989,13 @@ export const productService = {
   async update(id, input, actor, req) {
     let changedFields = [];
     let productId;
+    let previousAssetIds = [];
     await withCatalogueWrite(async (session) => {
       const product = await inSession(Product.findById(id), session);
       if (!product) throw AppError.notFound("Product");
+      previousAssetIds = (product.media ?? [])
+        .map((item) => item.assetId?.toString())
+        .filter(Boolean);
       if (product.__v !== input.expectedRevision) {
         throw new AppError(ErrorCode.STOCK_CHANGED, {
           message:
@@ -1129,6 +1133,23 @@ export const productService = {
       metadata: { changedFields },
       req,
     });
+    if (Object.hasOwn(input, "media") && previousAssetIds.length > 0) {
+      const retainedAssetIds = new Set(
+        (product.media ?? [])
+          .map((item) => item.assetId?.toString())
+          .filter(Boolean),
+      );
+      const detachedAssetIds = previousAssetIds.filter(
+        (assetId) => !retainedAssetIds.has(assetId),
+      );
+      if (detachedAssetIds.length > 0) {
+        await mediaService.deleteUnreferencedAssets(
+          detachedAssetIds,
+          actor,
+          req,
+        );
+      }
+    }
     return adminProduct(product);
   },
 
@@ -1136,6 +1157,7 @@ export const productService = {
     const { status, expectedRevision } = input;
     let changed = false;
     let productId;
+    let archivedAssetIds = [];
     await withCatalogueWrite(async (session) => {
       const product = await inSession(Product.findById(id), session);
       if (!product) throw AppError.notFound("Product");
@@ -1170,6 +1192,10 @@ export const productService = {
       } else if (status === ProductStatus.ARCHIVED) {
         product.archivedAt = new Date();
         product.publishedAt = undefined;
+        archivedAssetIds = (product.media ?? [])
+          .map((item) => item.assetId?.toString())
+          .filter(Boolean);
+        product.media = [];
       } else {
         product.publishedAt = undefined;
         product.archivedAt = undefined;
@@ -1197,6 +1223,13 @@ export const productService = {
         metadata: { status },
         req,
       });
+    }
+    if (archivedAssetIds.length > 0) {
+      await mediaService.deleteUnreferencedAssets(
+        archivedAssetIds,
+        actor,
+        req,
+      );
     }
     return adminProduct(product);
   },

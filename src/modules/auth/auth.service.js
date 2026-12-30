@@ -47,6 +47,16 @@ import {
 } from "./token.service.js";
 
 const log = createLogger("auth");
+const googleOAuthClients = new Map();
+
+function getGoogleOAuthClient(clientId) {
+  let client = googleOAuthClients.get(clientId);
+  if (!client) {
+    client = new OAuth2Client(clientId);
+    googleOAuthClients.set(clientId, client);
+  }
+  return client;
+}
 
 export function generateVerificationCode() {
   return crypto.randomInt(100000, 1000000).toString();
@@ -395,10 +405,12 @@ export const authService = {
     const clientId = env.GOOGLE_CLIENT_ID;
     if (!clientId) {
       log.error("Google OAuth login attempted but GOOGLE_CLIENT_ID is not configured.");
-      throw new AppError(ErrorCode.INTERNAL_ERROR, "Google login is not configured on the server.");
+      throw new AppError(ErrorCode.INTERNAL_ERROR, {
+        message: "Google login is not configured on the server.",
+      });
     }
 
-    const client = new OAuth2Client(clientId);
+    const client = getGoogleOAuthClient(clientId);
     let payload;
     try {
       const ticket = await client.verifyIdToken({
@@ -408,15 +420,20 @@ export const authService = {
       payload = ticket.getPayload();
     } catch (err) {
       log.warn({ err }, "Google token verification failed");
-      throw new AppError(ErrorCode.INVALID_CREDENTIALS, "Invalid Google sign-in token.");
+      throw new AppError(ErrorCode.INVALID_CREDENTIALS, {
+        message: "Invalid Google sign-in token.",
+      });
     }
 
     if (!payload?.email) {
-      throw new AppError(ErrorCode.INVALID_CREDENTIALS, "Google account does not provide an email address.");
+      throw new AppError(ErrorCode.INVALID_CREDENTIALS, {
+        message: "Google account does not provide an email address.",
+      });
     }
 
     const email = payload.email.trim().toLowerCase();
-    const name = payload.name?.trim() || email.split("@")[0] || "Customer";
+    const rawName = payload.name?.trim() || email.split("@")[0] || "Customer";
+    const name = rawName.slice(0, 80);
     const emailVerified = Boolean(payload.email_verified);
 
     let user = await User.findOne({ email });
@@ -448,7 +465,6 @@ export const authService = {
 
       const updates = {
         failedLoginAttempts: 0,
-        lockedUntil: undefined,
         lastLoginAt: new Date(),
       };
       if (emailVerified && !user.emailVerifiedAt) {
@@ -459,7 +475,7 @@ export const authService = {
         { _id: user._id },
         {
           $set: updates,
-          ...(updates.lockedUntil === undefined ? { $unset: { lockedUntil: 1 } } : {}),
+          $unset: { lockedUntil: "" },
         },
       );
       user = await User.findById(user._id);

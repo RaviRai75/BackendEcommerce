@@ -12,8 +12,10 @@ import {
   MediaPurposePrefix,
 } from "../../../src/modules/media/mediaAsset.model.js";
 import { Collection } from "../../../src/modules/collections/collection.model.js";
+import { Category } from "../../../src/modules/categories/category.model.js";
 import { SiteSettings } from "../../../src/modules/settings/settings.model.js";
 import { Product } from "../../../src/modules/products/product.model.js";
+import { WorkGalleryPhoto } from "../../../src/modules/workGallery/workGalleryPhoto.model.js";
 import {
   AuditAction,
   AuditLog,
@@ -903,5 +905,202 @@ describe("product media administration boundary", () => {
     }
     expect(response.status).toBe(429);
     expect(response.body.error.code).toBe("RATE_LIMITED");
+  });
+
+  it("automatically deletes detached and archived media from Cloudinary across products, taxonomy, settings, and work gallery", async () => {
+    const admin = await adminAccount();
+    const destroy = vi
+      .spyOn(cloudinaryProvider, "deleteAsset")
+      .mockResolvedValue({ result: "ok" });
+
+    // 1. Settings replacement & removal
+    const hero1 = await readyAsset(admin, { purpose: MediaPurpose.HOME_HERO });
+    const hero2 = await readyAsset(admin, { purpose: MediaPurpose.HOME_HERO });
+    await request(app)
+      .patch("/api/admin/settings")
+      .set(bearer(admin.accessToken))
+      .send({
+        homeHeroMedia: {
+          assetId: hero1._id.toString(),
+          type: "IMAGE",
+          url: hero1.secureUrl,
+          publicId: hero1.publicId,
+          altText: "Hero 1",
+        },
+      })
+      .expect(200);
+    await request(app)
+      .patch("/api/admin/settings")
+      .set(bearer(admin.accessToken))
+      .send({
+        homeHeroMedia: {
+          assetId: hero2._id.toString(),
+          type: "IMAGE",
+          url: hero2.secureUrl,
+          publicId: hero2.publicId,
+          altText: "Hero 2",
+        },
+      })
+      .expect(200);
+    expect(destroy).toHaveBeenCalledWith(hero1.publicId, "image");
+    expect((await MediaAsset.findById(hero1._id)).status).toBe(
+      MediaAssetStatus.DELETED,
+    );
+
+    await request(app)
+      .patch("/api/admin/settings")
+      .set(bearer(admin.accessToken))
+      .send({ homeHeroMedia: null })
+      .expect(200);
+    expect(destroy).toHaveBeenCalledWith(hero2.publicId, "image");
+    expect((await MediaAsset.findById(hero2._id)).status).toBe(
+      MediaAssetStatus.DELETED,
+    );
+
+    // 2. Category & Collection replacement + archive
+    const catAsset = await readyAsset(admin, { purpose: MediaPurpose.CATEGORY });
+    const colAsset = await readyAsset(admin, {
+      purpose: MediaPurpose.COLLECTION,
+    });
+    const category = await Category.create({
+      name: "Cleanup Category",
+      slug: `cleanup-cat-${randomUUID()}`,
+      image: {
+        assetId: catAsset._id,
+        type: "IMAGE",
+        url: catAsset.secureUrl,
+        publicId: catAsset.publicId,
+        altText: "Cat image",
+      },
+    });
+    const collection = await Collection.create({
+      name: "Cleanup Collection",
+      slug: `cleanup-col-${randomUUID()}`,
+      editorialMedia: {
+        assetId: colAsset._id,
+        type: "IMAGE",
+        url: colAsset.secureUrl,
+        publicId: colAsset.publicId,
+        altText: "Col image",
+      },
+    });
+
+    await request(app)
+      .patch(`/api/admin/categories/${category._id}/status`)
+      .set(bearer(admin.accessToken))
+      .send({ status: "ARCHIVED", expectedRevision: 0 })
+      .expect(200);
+    expect(destroy).toHaveBeenCalledWith(catAsset.publicId, "image");
+    expect((await MediaAsset.findById(catAsset._id)).status).toBe(
+      MediaAssetStatus.DELETED,
+    );
+
+    await request(app)
+      .patch(`/api/admin/collections/${collection._id}/status`)
+      .set(bearer(admin.accessToken))
+      .send({ status: "ARCHIVED" })
+      .expect(200);
+    expect(destroy).toHaveBeenCalledWith(colAsset.publicId, "image");
+    expect((await MediaAsset.findById(colAsset._id)).status).toBe(
+      MediaAssetStatus.DELETED,
+    );
+
+    // 3. Product media detachment on update & remaining media deletion on archive
+    const prodImg1 = await readyAsset(admin, { purpose: MediaPurpose.PRODUCT });
+    const prodImg2 = await readyAsset(admin, { purpose: MediaPurpose.PRODUCT });
+    const activeCat = await Category.create({
+      name: "Product Parent",
+      slug: `parent-cat-${randomUUID()}`,
+    });
+    const product = await Product.create({
+      name: "Cleanup Product",
+      slug: `cleanup-prod-${randomUUID()}`,
+      category: activeCat._id,
+      basePricePaise: 1500_00,
+      media: [
+        {
+          assetId: prodImg1._id,
+          type: "IMAGE",
+          url: prodImg1.secureUrl,
+          publicId: prodImg1.publicId,
+          altText: "Image 1",
+          position: 0,
+        },
+        {
+          assetId: prodImg2._id,
+          type: "IMAGE",
+          url: prodImg2.secureUrl,
+          publicId: prodImg2.publicId,
+          altText: "Image 2",
+          position: 1,
+        },
+      ],
+    });
+
+    await request(app)
+      .patch(`/api/admin/products/${product._id}`)
+      .set(bearer(admin.accessToken))
+      .send({
+        expectedRevision: 0,
+        media: [
+          {
+            assetId: prodImg2._id.toString(),
+            type: "IMAGE",
+            url: prodImg2.secureUrl,
+            publicId: prodImg2.publicId,
+            altText: "Image 2",
+            position: 0,
+          },
+        ],
+      })
+      .expect(200);
+    expect(destroy).toHaveBeenCalledWith(prodImg1.publicId, "image");
+    expect((await MediaAsset.findById(prodImg1._id)).status).toBe(
+      MediaAssetStatus.DELETED,
+    );
+    expect((await MediaAsset.findById(prodImg2._id)).status).toBe(
+      MediaAssetStatus.READY,
+    );
+
+    await request(app)
+      .patch(`/api/admin/products/${product._id}/status`)
+      .set(bearer(admin.accessToken))
+      .send({ status: "ARCHIVED", expectedRevision: 1 })
+      .expect(200);
+    expect(destroy).toHaveBeenCalledWith(prodImg2.publicId, "image");
+    expect((await MediaAsset.findById(prodImg2._id)).status).toBe(
+      MediaAssetStatus.DELETED,
+    );
+    expect((await Product.findById(product._id)).media).toEqual([]);
+
+    // 4. Work gallery photo deletion removes from Cloudinary and blocks direct deletion while in use
+    const galleryAsset = await readyAsset(admin, {
+      purpose: MediaPurpose.PRODUCT,
+    });
+    const addedGallery = await request(app)
+      .post("/api/admin/gallery/photos")
+      .set(bearer(admin.accessToken))
+      .send({
+        publicId: galleryAsset.publicId,
+        url: galleryAsset.secureUrl,
+        altText: "Silk work sample",
+      })
+      .expect(201);
+
+    const blockedGalleryMedia = await request(app)
+      .delete(`/api/admin/media/${galleryAsset._id}`)
+      .set(bearer(admin.accessToken));
+    expect(blockedGalleryMedia.status).toBe(409);
+    expect(blockedGalleryMedia.body.error.code).toBe("MEDIA_IN_USE");
+
+    await request(app)
+      .delete(`/api/admin/gallery/photos/${addedGallery.body.data.id}`)
+      .set(bearer(admin.accessToken))
+      .expect(204);
+    expect(destroy).toHaveBeenCalledWith(galleryAsset.publicId, "image");
+    expect((await MediaAsset.findById(galleryAsset._id)).status).toBe(
+      MediaAssetStatus.DELETED,
+    );
+    expect(await WorkGalleryPhoto.countDocuments()).toBe(0);
   });
 });
