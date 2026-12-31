@@ -27,7 +27,11 @@ import {
   exchangeEligibilityDto,
   exchangeListItem,
 } from "./exchange.dto.js";
-import { Exchange, ExchangeStatus } from "./exchange.model.js";
+import {
+  Exchange,
+  ExchangeRequestType,
+  ExchangeStatus,
+} from "./exchange.model.js";
 import { EXCHANGE_POLICY_KEY, ExchangeReason } from "./exchangePolicy.model.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -128,6 +132,18 @@ function deadlineFor(order, line) {
   return new Date(order.deliveredAt.getTime() + days * DAY_MS);
 }
 
+const PROOF_REQUIRED_REASONS = new Set([
+  ExchangeReason.DAMAGED_PRODUCT,
+  ExchangeReason.WRONG_PRODUCT_RECEIVED,
+]);
+
+function effectiveMinPhotos(reason) {
+  const configured = Number(reason?.minPhotos ?? 0);
+  return PROOF_REQUIRED_REASONS.has(reason?.code)
+    ? Math.max(configured, 1)
+    : configured;
+}
+
 function allowedReasons(line) {
   if (!Array.isArray(line.exchangeEntitlement?.reasons)) return [];
   return line.exchangeEntitlement.reasons
@@ -142,30 +158,50 @@ function allowedReasons(line) {
     .map((reason) => ({
       code: reason.code,
       label: reason.label,
-      minPhotos: reason.minPhotos,
+      minPhotos: effectiveMinPhotos(reason),
     }));
 }
 
 function sizesFor(line, productsById) {
   const product = productsById.get(String(line.productId));
-  if (!product) return [];
-  return [
+  if (!product) return { alternateSizes: [], sameSizeAvailable: false };
+  const activeVariants = (product.variants ?? []).filter(
+    (variant) =>
+      variant.status !== ProductVariantStatus.RETIRED &&
+      String(variant.colour).toLowerCase() ===
+        String(line.colour).toLowerCase(),
+  );
+  const sameSizeAvailable = activeVariants.some(
+    (variant) =>
+      String(variant.size).toUpperCase() === String(line.size).toUpperCase(),
+  );
+  const alternateSizes = [
     ...new Set(
-      (product.variants ?? [])
+      activeVariants
         .filter(
           (variant) =>
-            variant.status !== ProductVariantStatus.RETIRED &&
-            String(variant.colour).toLowerCase() ===
-              String(line.colour).toLowerCase() &&
             String(variant.size).toUpperCase() !==
-              String(line.size).toUpperCase(),
+            String(line.size).toUpperCase(),
         )
         .map((variant) => String(variant.size)),
     ),
   ].sort((left, right) => left.localeCompare(right));
+  return { alternateSizes, sameSizeAvailable };
 }
 
-function eligibilityFor(order, line, requestedSizes, alreadyRequested, now) {
+function eligibilityFor(order, line, sizeAvailability, alreadyRequested, now) {
+  const { alternateSizes: requestedSizes, sameSizeAvailable } = sizeAvailability;
+  const reasons = allowedReasons(line);
+  const hasDefectOrWrongReason = reasons.some((entry) =>
+    PROOF_REQUIRED_REASONS.has(entry.code),
+  );
+  const requestTypes = [];
+  if (requestedSizes.length > 0 || (hasDefectOrWrongReason && sameSizeAvailable)) {
+    requestTypes.push(ExchangeRequestType.EXCHANGE);
+  }
+  if (hasDefectOrWrongReason) {
+    requestTypes.push(ExchangeRequestType.RETURN);
+  }
   const windowEndsAt = deadlineFor(order, line);
   let reason = null;
   if (
@@ -185,7 +221,7 @@ function eligibilityFor(order, line, requestedSizes, alreadyRequested, now) {
     reason = "WINDOW_CLOSED";
   } else if (alreadyRequested) {
     reason = "ALREADY_REQUESTED";
-  } else if (requestedSizes.length === 0) {
+  } else if (requestTypes.length === 0) {
     reason = "NO_ALTERNATE_SIZE";
   }
   return {
@@ -194,8 +230,10 @@ function eligibilityFor(order, line, requestedSizes, alreadyRequested, now) {
     eligible: reason === null,
     reason,
     windowEndsAt,
-    allowedReasons: allowedReasons(line),
+    allowedReasons: reasons,
     requestedSizes,
+    sameSizeAvailable,
+    requestTypes,
   };
 }
 
@@ -298,6 +336,7 @@ async function publishExchangeRequestedNotifications(
 
 const LIST_FIELDS = [
   "exchangeNumber",
+  "requestType",
   "orderNumber",
   "status",
   "reason",
@@ -321,6 +360,12 @@ const DETAIL_FIELDS = [
   "history.publicMessage",
   "fee.amountPaise",
   "fee.currency",
+  "fee.paymentReference",
+  "fee.paidAt",
+  "refund.amountPaise",
+  "refund.currency",
+  "refund.reference",
+  "refund.recordedAt",
   "reverseShipment.courier",
   "reverseShipment.awb",
   "reverseShipment.trackingId",
@@ -363,11 +408,11 @@ export const exchangeService = {
       .lean();
     const requested = new Set(existing.map((item) => item.lineToken));
     const entries = (order.items ?? []).map((line) => {
-      const requestedSizes = sizesFor(line, productsById);
+      const sizeAvailability = sizesFor(line, productsById);
       return eligibilityFor(
         order,
         line,
-        requestedSizes,
+        sizeAvailability,
         requested.has(line.lineToken),
         now,
       );
@@ -453,9 +498,13 @@ export const exchangeService = {
           );
           if (!reasonPolicy)
             throw new AppError(ErrorCode.EXCHANGE_NOT_ELIGIBLE);
-          if (input.photoAssetIds.length < reasonPolicy.minPhotos) {
+
+          const requestType =
+            input.requestType ?? ExchangeRequestType.EXCHANGE;
+          const requiredMinPhotos = effectiveMinPhotos(reasonPolicy);
+          if (input.photoAssetIds.length < requiredMinPhotos) {
             throw AppError.validation({
-              photoAssetIds: `Please provide at least ${reasonPolicy.minPhotos} verified photo${reasonPolicy.minPhotos === 1 ? "" : "s"}.`,
+              photoAssetIds: `Please provide at least ${requiredMinPhotos} verified photo${requiredMinPhotos === 1 ? "" : "s"}.`,
             });
           }
           const photos = await verifiedPhotos(
@@ -463,27 +512,45 @@ export const exchangeService = {
             userId,
             session,
           );
-          const product = await Product.findById(line.productId)
-            .session(session)
-            .select("variants")
-            .lean();
-          const replacement = product?.variants?.find(
-            (variant) =>
-              variant.status !== ProductVariantStatus.RETIRED &&
-              String(variant.colour).toLowerCase() ===
-                String(line.colour).toLowerCase() &&
-              String(variant.size).toUpperCase() === input.requestedSize &&
-              String(variant.size).toUpperCase() !==
-                String(line.size).toUpperCase(),
-          );
-          if (!product || !replacement)
+
+          let replacementSnapshot;
+          if (requestType === ExchangeRequestType.EXCHANGE) {
+            const allowSameSize = PROOF_REQUIRED_REASONS.has(input.reason);
+            const product = await Product.findById(line.productId)
+              .session(session)
+              .select("variants")
+              .lean();
+            const replacement = product?.variants?.find(
+              (variant) =>
+                variant.status !== ProductVariantStatus.RETIRED &&
+                String(variant.colour).toLowerCase() ===
+                  String(line.colour).toLowerCase() &&
+                String(variant.size).toUpperCase() === input.requestedSize &&
+                (allowSameSize ||
+                  String(variant.size).toUpperCase() !==
+                    String(line.size).toUpperCase()),
+            );
+            if (!product || !replacement)
+              throw new AppError(ErrorCode.EXCHANGE_NOT_ELIGIBLE);
+            replacementSnapshot = {
+              productId: product._id,
+              variantId: replacement._id,
+              productName: line.productName,
+              sku: replacement.sku,
+              size: replacement.size,
+              colour: replacement.colour,
+              quantity: line.quantity,
+            };
+          } else if (!PROOF_REQUIRED_REASONS.has(input.reason)) {
             throw new AppError(ErrorCode.EXCHANGE_NOT_ELIGIBLE);
+          }
 
           const exchangeNumber = `EXC_${crypto.randomBytes(16).toString("base64url")}`;
           const [exchange] = await Exchange.create(
             [
               {
                 exchangeNumber,
+                requestType,
                 user: userId,
                 order: order._id,
                 orderNumber: order.orderNumber,
@@ -499,22 +566,16 @@ export const exchangeService = {
                   colour: line.colour,
                   quantity: line.quantity,
                 },
-                replacement: {
-                  productId: product._id,
-                  variantId: replacement._id,
-                  productName: line.productName,
-                  sku: replacement.sku,
-                  size: replacement.size,
-                  colour: replacement.colour,
-                  quantity: line.quantity,
-                },
+                ...(replacementSnapshot
+                  ? { replacement: replacementSnapshot }
+                  : {}),
                 policy: {
                   key: line.exchangeEntitlement.policyKey,
                   version: line.exchangeEntitlement.policyVersion,
                   windowDays: line.exchangeEntitlement.windowDays,
                   reason: reasonPolicy.code,
                   reasonLabel: reasonPolicy.label,
-                  minPhotos: reasonPolicy.minPhotos,
+                  minPhotos: requiredMinPhotos,
                 },
                 deliveredAt: order.deliveredAt,
                 windowEndsAt,

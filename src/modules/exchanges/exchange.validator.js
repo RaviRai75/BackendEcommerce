@@ -12,6 +12,7 @@ import {
 import {
   ExchangeAction,
   ExchangeQcResult,
+  ExchangeRequestType,
   ExchangeStatus,
 } from "./exchange.model.js";
 import { ExchangeReason } from "./exchangePolicy.model.js";
@@ -46,7 +47,10 @@ export const exchangeEligibilityParamSchema = orderNumberParamSchema;
 export const createExchangeSchema = strictObject({
   orderNumber: orderNumberParamSchema.shape.orderNumber,
   lineToken: lineTokenSchema,
-  requestedSize: z.string().trim().toUpperCase().min(1).max(30),
+  requestType: z
+    .enum(Object.values(ExchangeRequestType))
+    .default(ExchangeRequestType.EXCHANGE),
+  requestedSize: z.string().trim().toUpperCase().min(1).max(30).optional(),
   reason: z.enum(Object.values(ExchangeReason)),
   comment: z.string().trim().min(1).max(500).optional(),
   photoAssetIds: z
@@ -56,11 +60,18 @@ export const createExchangeSchema = strictObject({
       message: "Photo assets must not be repeated.",
     }),
 }).superRefine((input, ctx) => {
+  if (input.requestType === ExchangeRequestType.EXCHANGE && !input.requestedSize) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["requestedSize"],
+      message: "Choose a requested size for your exchange.",
+    });
+  }
   if (input.reason === ExchangeReason.OTHER && !input.comment) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ["comment"],
-      message: "Please describe the reason for this exchange.",
+      message: "Please describe the reason for this request.",
     });
   }
 });
@@ -113,6 +124,12 @@ const actionSchemas = [
     ...optionalMessages,
   }),
   strictObject({
+    action: z.literal(ExchangeAction.CONFIRM_FEE_PAYMENT),
+    expectedVersion: expectedVersionSchema,
+    paymentReference: z.string().trim().min(1).max(120).optional(),
+    ...optionalMessages,
+  }),
+  strictObject({
     action: z.literal(ExchangeAction.RECORD_REVERSE_SHIPMENT),
     expectedVersion: expectedVersionSchema,
     ...shipmentFields,
@@ -138,6 +155,8 @@ const actionSchemas = [
   strictObject({
     action: z.literal(ExchangeAction.COMPLETE),
     expectedVersion: expectedVersionSchema,
+    refundAmountPaise: z.number().int().nonnegative().max(1_000_000_000).optional(),
+    refundReference: z.string().trim().min(1).max(120).optional(),
     ...optionalMessages,
   }),
 ];

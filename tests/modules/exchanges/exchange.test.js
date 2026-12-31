@@ -667,4 +667,80 @@ describe("customer exchange boundary", () => {
     expect(retained.status).toBe(MediaAssetStatus.READY);
     expect(retained.reconciliationCheckedAt).toEqual(now);
   });
+
+  it("enforces photo proof on damaged/wrong items, allows same-size damaged exchange, and supports RETURN requests", async () => {
+    const owner = await registerUser(app);
+    const seed = await seedOrder(owner, {
+      exchangeEntitlement: entitlement({
+        reasons: [
+          { code: "SIZE_ISSUE", label: "Size issue", minPhotos: 0 },
+          { code: "DAMAGED_PRODUCT", label: "Damaged product", minPhotos: 0 },
+          { code: "WRONG_PRODUCT_RECEIVED", label: "Wrong item", minPhotos: 0 },
+        ],
+      }),
+    });
+
+    // Even if snapshot had minPhotos: 0, damaged/wrong items MUST upload at least 1 photo
+    const missingProof = await postExchange(
+      owner,
+      createBody(seed, {
+        requestedSize: "M",
+        reason: "DAMAGED_PRODUCT",
+        photoAssetIds: [],
+      }),
+      key("missing-proof"),
+    );
+    expect(missingProof.status).toBe(422);
+
+    // Same-size replacement allowed when damaged & proof uploaded
+    const proof = await seedAsset(owner);
+    const sameSizeExchange = await postExchange(
+      owner,
+      createBody(seed, {
+        requestedSize: "M",
+        reason: "DAMAGED_PRODUCT",
+        photoAssetIds: [proof._id.toString()],
+      }),
+      key("same-size-damage"),
+    );
+    expect(sameSizeExchange.status, JSON.stringify(sameSizeExchange.body)).toBe(201);
+    expect(sameSizeExchange.body.data).toMatchObject({
+      requestType: "EXCHANGE",
+      currentSize: "M",
+      requestedSize: "M",
+    });
+
+    // RETURN request works for single-size or damaged items with proof and omits requestedSize
+    const singleSizeProduct = await seedProduct({
+      variants: [
+        { sku: `ONE-${Date.now()}`, size: "M", colour: "blue", stock: 2, lowStockThreshold: 1 },
+      ],
+    });
+    const returnSeed = await seedOrder(owner, {
+      product: singleSizeProduct,
+      exchangeEntitlement: entitlement({
+        reasons: [
+          { code: "DAMAGED_PRODUCT", label: "Damaged product", minPhotos: 1 },
+        ],
+      }),
+    });
+    const returnProof = await seedAsset(owner);
+    const ret = await postExchange(
+      owner,
+      {
+        orderNumber: returnSeed.order.orderNumber,
+        lineToken: returnSeed.lineToken,
+        requestType: "RETURN",
+        reason: "DAMAGED_PRODUCT",
+        photoAssetIds: [returnProof._id.toString()],
+      },
+      key("return-damage"),
+    );
+    expect(ret.status, JSON.stringify(ret.body)).toBe(201);
+    expect(ret.body.data).toMatchObject({
+      requestType: "RETURN",
+      currentSize: "M",
+      requestedSize: null,
+    });
+  });
 });

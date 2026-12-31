@@ -1,4 +1,8 @@
-import { ExchangeAction, ExchangeStatus } from "./exchange.model.js";
+import {
+  ExchangeAction,
+  ExchangeRequestType,
+  ExchangeStatus,
+} from "./exchange.model.js";
 
 const INELIGIBLE_REASON = Object.freeze({
   ENTITLEMENT_UNAVAILABLE: "Exchange options are not available for this item.",
@@ -29,6 +33,8 @@ export function exchangeEligibilityDto(orderNumber, entries) {
       windowEndsAt: entry.windowEndsAt ?? null,
       allowedReasons: entry.allowedReasons,
       requestedSizes: entry.requestedSizes,
+      sameSizeAvailable: Boolean(entry.sameSizeAvailable),
+      requestTypes: entry.requestTypes ?? [ExchangeRequestType.EXCHANGE],
     })),
   };
 }
@@ -36,6 +42,7 @@ export function exchangeEligibilityDto(orderNumber, entries) {
 export function exchangeListItem(exchange) {
   return {
     exchangeNumber: exchange.exchangeNumber,
+    requestType: exchange.requestType ?? ExchangeRequestType.EXCHANGE,
     orderNumber: exchange.orderNumber,
     status: exchange.status,
     reason: exchange.reason,
@@ -43,7 +50,7 @@ export function exchangeListItem(exchange) {
     quantity: exchange.source.quantity,
     productName: exchange.source.productName,
     currentSize: exchange.source.size,
-    requestedSize: exchange.replacement.size,
+    requestedSize: exchange.replacement?.size ?? null,
     colour: exchange.source.colour,
     windowEndsAt: exchange.windowEndsAt,
     createdAt: exchange.createdAt,
@@ -63,6 +70,18 @@ function customerFee(exchange) {
     amountPaise: exchange.fee.amountPaise,
     currency: exchange.fee.currency,
     status: feeStatus(exchange),
+    paymentReference: exchange.fee.paymentReference ?? null,
+    paidAt: exchange.fee.paidAt ?? null,
+  };
+}
+
+function customerRefund(exchange) {
+  if (!exchange.refund) return null;
+  return {
+    amountPaise: exchange.refund.amountPaise,
+    currency: exchange.refund.currency,
+    reference: exchange.refund.reference ?? null,
+    recordedAt: exchange.refund.recordedAt,
   };
 }
 
@@ -89,6 +108,7 @@ export function exchangeDetail(exchange, photoUrlFor) {
       publicMessage: event.publicMessage ?? null,
     })),
     fee: customerFee(exchange),
+    refund: customerRefund(exchange),
     shipments: {
       reverse: customerShipment(exchange.reverseShipment),
       replacement: customerShipment(exchange.replacementShipment),
@@ -105,13 +125,14 @@ export function exchangeDetail(exchange, photoUrlFor) {
 export function adminExchangeListItem(exchange) {
   return {
     exchangeNumber: exchange.exchangeNumber,
+    requestType: exchange.requestType ?? ExchangeRequestType.EXCHANGE,
     orderNumber: exchange.orderNumber,
     version: exchange.__v,
     status: exchange.status,
     reasonLabel: exchange.policy?.reasonLabel ?? exchange.reason,
     productName: exchange.source.productName,
     currentSize: exchange.source.size,
-    requestedSize: exchange.replacement.size,
+    requestedSize: exchange.replacement?.size ?? null,
     colour: exchange.source.colour,
     quantity: exchange.source.quantity,
     customer: actorDto(exchange.user),
@@ -167,12 +188,16 @@ export function availableExchangeActions(exchange) {
       return [ExchangeAction.APPROVE, ExchangeAction.REJECT];
     case ExchangeStatus.APPROVED: {
       const actions = [];
-      if (!exchange.fee) actions.push(ExchangeAction.RECORD_FEE);
+      if (exchange.requestType !== ExchangeRequestType.RETURN && !exchange.fee) {
+        actions.push(ExchangeAction.RECORD_FEE);
+      }
       if (!exchange.fee || exchange.fee.amountPaise === 0) {
         actions.push(ExchangeAction.RECORD_REVERSE_SHIPMENT);
       }
       return actions;
     }
+    case ExchangeStatus.FEE_DUE:
+      return [ExchangeAction.CONFIRM_FEE_PAYMENT];
     case ExchangeStatus.FEE_PAID:
       return [ExchangeAction.RECORD_REVERSE_SHIPMENT];
     case ExchangeStatus.REVERSE_PICKUP:
@@ -180,7 +205,9 @@ export function availableExchangeActions(exchange) {
     case ExchangeStatus.RECEIVED:
       return [ExchangeAction.UPDATE_QC];
     case ExchangeStatus.QC_PASSED:
-      return [ExchangeAction.RECORD_REPLACEMENT_SHIPMENT];
+      return exchange.requestType === ExchangeRequestType.RETURN
+        ? [ExchangeAction.COMPLETE]
+        : [ExchangeAction.RECORD_REPLACEMENT_SHIPMENT];
     case ExchangeStatus.REPLACEMENT_SHIPPED:
       return [ExchangeAction.COMPLETE];
     default:
@@ -191,6 +218,7 @@ export function availableExchangeActions(exchange) {
 export function adminExchangeDto(exchange, photoUrlFor) {
   return {
     exchangeNumber: exchange.exchangeNumber,
+    requestType: exchange.requestType ?? ExchangeRequestType.EXCHANGE,
     version: exchange.__v,
     status: exchange.status,
     request: {
@@ -211,11 +239,16 @@ export function adminExchangeDto(exchange, photoUrlFor) {
     customer: actorDto(exchange.user),
     item: {
       source: lineDto(exchange.source),
-      replacement: lineDto(exchange.replacement),
+      replacement: exchange.replacement ? lineDto(exchange.replacement) : null,
     },
     evidence: (exchange.photos ?? []).map((photo) => ({
       url: photoUrlFor(photo),
     })),
+    packingProof: exchange.packingProof ?? {
+      photos: [],
+      deleteAfter: null,
+      cleanedAt: null,
+    },
     history: (exchange.history ?? []).map((event) => ({
       action: event.action ?? null,
       status: event.status,
@@ -229,8 +262,19 @@ export function adminExchangeDto(exchange, photoUrlFor) {
           amountPaise: exchange.fee.amountPaise,
           currency: exchange.fee.currency,
           status: feeStatus(exchange),
+          paymentReference: exchange.fee.paymentReference ?? null,
+          paidAt: exchange.fee.paidAt ?? null,
           recordedAt: exchange.fee.recordedAt,
           recordedBy: actorDto(exchange.fee.recordedBy),
+        }
+      : null,
+    refund: exchange.refund
+      ? {
+          amountPaise: exchange.refund.amountPaise,
+          currency: exchange.refund.currency,
+          reference: exchange.refund.reference ?? null,
+          recordedAt: exchange.refund.recordedAt,
+          recordedBy: actorDto(exchange.refund.recordedBy),
         }
       : null,
     shipments: {

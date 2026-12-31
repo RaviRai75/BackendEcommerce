@@ -24,11 +24,17 @@ export const ExchangeStatus = Object.freeze({
   REJECTED: "REJECTED",
 });
 
+export const ExchangeRequestType = Object.freeze({
+  EXCHANGE: "EXCHANGE",
+  RETURN: "RETURN",
+});
+
 export const ExchangeAction = Object.freeze({
   REQUEST_INFORMATION: "REQUEST_INFORMATION",
   APPROVE: "APPROVE",
   REJECT: "REJECT",
   RECORD_FEE: "RECORD_FEE",
+  CONFIRM_FEE_PAYMENT: "CONFIRM_FEE_PAYMENT",
   RECORD_REVERSE_SHIPMENT: "RECORD_REVERSE_SHIPMENT",
   MARK_RECEIVED: "MARK_RECEIVED",
   UPDATE_QC: "UPDATE_QC",
@@ -135,6 +141,24 @@ const feeSchema = new mongoose.Schema(
       enum: ["INR"],
       immutable: true,
     },
+    paymentReference: shortText({ max: 120 }),
+    paidAt: Date,
+    recordedAt: { type: Date, required: true, immutable: true },
+    recordedBy: { ...ref("User", { required: true }), immutable: true },
+  },
+  { strict: "throw", _id: false, versionKey: false },
+);
+
+const refundSchema = new mongoose.Schema(
+  {
+    amountPaise: { ...paise({ required: true }), immutable: true },
+    currency: {
+      type: String,
+      required: true,
+      enum: ["INR"],
+      immutable: true,
+    },
+    reference: shortText({ max: 120, immutable: true }),
     recordedAt: { type: Date, required: true, immutable: true },
     recordedBy: { ...ref("User", { required: true }), immutable: true },
   },
@@ -171,6 +195,13 @@ const qcSchema = new mongoose.Schema(
 const exchangeSchema = createSchema(
   {
     exchangeNumber: shortText({ required: true, max: 48, immutable: true }),
+    requestType: {
+      type: String,
+      required: true,
+      enum: Object.values(ExchangeRequestType),
+      default: ExchangeRequestType.EXCHANGE,
+      immutable: true,
+    },
     user: { ...ref("User", { required: true }), immutable: true },
     order: { ...ref("Order", { required: true }), immutable: true },
     orderNumber: shortText({ required: true, max: 48, immutable: true }),
@@ -178,7 +209,13 @@ const exchangeSchema = createSchema(
     idempotencyKeyHash: shortText({ required: true, max: 64, immutable: true }),
     requestFingerprint: shortText({ required: true, max: 64, immutable: true }),
     source: { type: lineSnapshotSchema, required: true, immutable: true },
-    replacement: { type: lineSnapshotSchema, required: true, immutable: true },
+    replacement: {
+      type: lineSnapshotSchema,
+      required: false,
+      default: undefined,
+      immutable: true,
+    },
+    refund: { type: refundSchema, default: undefined },
     policy: { type: policySnapshotSchema, required: true, immutable: true },
     deliveredAt: { type: Date, required: true, immutable: true },
     windowEndsAt: { type: Date, required: true, immutable: true },

@@ -313,6 +313,7 @@ describe("administrator exchange boundary", () => {
     expect(list.body.data).toHaveLength(1);
     expectExactKeys(list.body.data[0], [
       "exchangeNumber",
+      "requestType",
       "orderNumber",
       "version",
       "status",
@@ -345,14 +346,17 @@ describe("administrator exchange boundary", () => {
     expect(detail.headers["cache-control"]).toBe("private, no-store");
     expectExactKeys(detail.body.data, [
       "exchangeNumber",
+      "requestType",
       "version",
       "status",
       "request",
       "customer",
       "item",
       "evidence",
+      "packingProof",
       "history",
       "fee",
+      "refund",
       "shipments",
       "qc",
       "availableActions",
@@ -790,5 +794,144 @@ describe("administrator exchange boundary", () => {
       409,
       "INVALID_EXCHANGE_TRANSITION",
     );
+  });
+
+  it("supports confirming FEE_DUE payment and completing a RETURN without deducting replacement stock", async () => {
+    const admin = await createAdmin();
+    const customer = await registerUser(app);
+
+    // 1. Exchange positive fee -> CONFIRM_FEE_PAYMENT -> FEE_PAID -> RECORD_REVERSE_SHIPMENT
+    const paidExchange = await createExchange(customer);
+    let version = 0;
+    expect(
+      (
+        await postAction(admin, paidExchange.exchangeNumber, {
+          action: ExchangeAction.APPROVE,
+          expectedVersion: version++,
+        })
+      ).status,
+    ).toBe(200);
+    const feeDue = await postAction(admin, paidExchange.exchangeNumber, {
+      action: ExchangeAction.RECORD_FEE,
+      expectedVersion: version++,
+      amountPaise: 9900,
+      currency: "INR",
+    });
+    expect(feeDue.status).toBe(200);
+    expect(feeDue.body.data.status).toBe(ExchangeStatus.FEE_DUE);
+    expect(feeDue.body.data.availableActions).toEqual([
+      ExchangeAction.CONFIRM_FEE_PAYMENT,
+    ]);
+
+    const feePaid = await postAction(admin, paidExchange.exchangeNumber, {
+      action: ExchangeAction.CONFIRM_FEE_PAYMENT,
+      expectedVersion: version++,
+      paymentReference: "UPI-12345",
+    });
+    expect(feePaid.status).toBe(200);
+    expect(feePaid.body.data).toMatchObject({
+      status: ExchangeStatus.FEE_PAID,
+      fee: { amountPaise: 9900, status: "PAID", paymentReference: "UPI-12345" },
+      availableActions: [ExchangeAction.RECORD_REVERSE_SHIPMENT],
+    });
+
+    // 2. RETURN lifecycle with QC pass -> COMPLETE with refund details, preserving product stock
+    const returnSeed = await seedOrder(customer);
+    const stockBeforeReturn = (
+      await Product.findById(returnSeed.product._id).lean()
+    ).variants.map((v) => v.stock);
+    const createdReturn = await Exchange.create({
+      exchangeNumber: `RET-ADM-${Date.now()}`,
+      requestType: "RETURN",
+      user: customer.user.id,
+      order: returnSeed.order._id,
+      orderNumber: returnSeed.order.orderNumber,
+      lineToken: `ret_${"z".repeat(24)}`,
+      idempotencyKeyHash: `ret-key-${Date.now()}`,
+      requestFingerprint: `ret-fp-${Date.now()}`,
+      source: {
+        productId: returnSeed.product._id,
+        variantId: returnSeed.product.variants[0]._id,
+        productName: returnSeed.product.name,
+        sku: returnSeed.product.variants[0].sku,
+        size: "M",
+        colour: "wine",
+        quantity: 1,
+      },
+      policy: {
+        key: "CUSTOMER_EXCHANGE",
+        version: 7,
+        windowDays: 7,
+        reason: "DAMAGED_PRODUCT",
+        reasonLabel: "Damaged product",
+        minPhotos: 1,
+      },
+      deliveredAt: new Date(Date.now() - 60_000),
+      windowEndsAt: new Date(Date.now() + 6 * 86_400_000),
+      reason: "DAMAGED_PRODUCT",
+      status: ExchangeStatus.REQUESTED,
+      history: [{ status: ExchangeStatus.REQUESTED, at: new Date() }],
+    });
+
+    let rv = 0;
+    expect(
+      (
+        await postAction(admin, createdReturn.exchangeNumber, {
+          action: ExchangeAction.APPROVE,
+          expectedVersion: rv++,
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await postAction(admin, createdReturn.exchangeNumber, {
+          action: ExchangeAction.RECORD_REVERSE_SHIPMENT,
+          expectedVersion: rv++,
+          courier: "Delhivery",
+          awb: "RET-AWB-1",
+          trackingId: "RET-TRK-1",
+          shipmentId: "RET-SHP-1",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await postAction(admin, createdReturn.exchangeNumber, {
+          action: ExchangeAction.MARK_RECEIVED,
+          expectedVersion: rv++,
+        })
+      ).status,
+    ).toBe(200);
+    const qcPassed = await postAction(admin, createdReturn.exchangeNumber, {
+      action: ExchangeAction.UPDATE_QC,
+      expectedVersion: rv++,
+      result: ExchangeQcResult.PASSED,
+    });
+    expect(qcPassed.status).toBe(200);
+    expect(qcPassed.body.data.availableActions).toEqual([
+      ExchangeAction.COMPLETE,
+    ]);
+
+    const completedReturn = await postAction(
+      admin,
+      createdReturn.exchangeNumber,
+      {
+        action: ExchangeAction.COMPLETE,
+        expectedVersion: rv++,
+        refundAmountPaise: 12000,
+        refundReference: "REFUND-999",
+      },
+    );
+    expect(completedReturn.status).toBe(200);
+    expect(completedReturn.body.data).toMatchObject({
+      requestType: "RETURN",
+      status: ExchangeStatus.COMPLETED,
+      refund: { amountPaise: 12000, reference: "REFUND-999" },
+      availableActions: [],
+    });
+    const stockAfterReturn = (
+      await Product.findById(returnSeed.product._id).lean()
+    ).variants.map((v) => v.stock);
+    expect(stockAfterReturn).toEqual(stockBeforeReturn);
   });
 });

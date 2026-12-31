@@ -419,6 +419,13 @@ export function adminOrderDetail(
     deliveredAt: value.deliveredAt ?? null,
     releasedAt: value.releasedAt ?? null,
     releaseReason: value.releaseReason ?? null,
+    packingMedia: (value.packingMedia ?? []).map((media) => ({
+      url: media.url,
+      altText: media.altText,
+      uploadedAt: media.uploadedAt ?? null,
+    })),
+    packingMediaDeleteAfter: value.packingMediaDeleteAfter ?? null,
+    packingMediaCleanedAt: value.packingMediaCleanedAt ?? null,
     shipment: adminShipment(shipment),
     history: [...value.statusHistory]
       .sort((left, right) => new Date(left.at) - new Date(right.at))

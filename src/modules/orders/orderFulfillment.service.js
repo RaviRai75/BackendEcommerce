@@ -24,6 +24,8 @@ import {
 import { auditService } from "../system/audit.service.js";
 import { AuditAction, AuditTargetType } from "../system/auditLog.model.js";
 import { User } from "../users/user.model.js";
+import { MediaPurpose } from "../media/mediaAsset.model.js";
+import { mediaService } from "../../services/media/media.service.js";
 import { adminOrderDetail, adminOrderListItem } from "./order.dto.js";
 import { loadOrderProductMediaMap } from "./order.service.js";
 import { orderInvoiceService } from "./orderInvoice.service.js";
@@ -78,6 +80,9 @@ const ADMIN_DETAIL_FIELDS = [
   "coupon",
   "statusHistory",
   "itemCount",
+  "packingMedia",
+  "packingMediaDeleteAfter",
+  "packingMediaCleanedAt",
   "paidAt",
   "deliveredAt",
   "releasedAt",
@@ -200,7 +205,7 @@ async function compareAndSet({
     },
     { new: false, runValidators: true, session },
   ).select(
-    "orderNumber __v user shippingAddress pricing coupon createdAt placementStatus paymentMethod paymentStatus fulfillmentStatus items",
+    "orderNumber __v user shippingAddress pricing coupon createdAt placementStatus paymentMethod paymentStatus fulfillmentStatus items packingMedia",
   );
 
   if (!previous) await ensureConflictOrNotFound(orderNumber, session);
@@ -335,11 +340,18 @@ async function cancelOrder(actor, orderNumber, input, requestId, session) {
     },
     { new: false, runValidators: true, session },
   ).select(
-    "orderNumber __v user shippingAddress pricing coupon createdAt placementStatus paymentMethod paymentStatus fulfillmentStatus items",
+    "orderNumber __v user shippingAddress pricing coupon createdAt placementStatus paymentMethod paymentStatus fulfillmentStatus items packingMedia",
   );
 
   if (!previous) await ensureConflictOrNotFound(orderNumber, session);
   await releaseOrderResources({ order: previous, reason, at, session });
+  if (previous.packingMedia?.length > 0 && !previous.packingMediaDeleteAfter) {
+    await Order.updateOne(
+      { _id: previous._id },
+      { $set: { packingMediaDeleteAfter: new Date(at.getTime() + 7 * 86_400_000) } },
+      { session },
+    );
+  }
   return { previous, toStatus: OrderFulfillmentStatus.CANCELLED, at };
 }
 
@@ -371,7 +383,26 @@ async function applyAction(actor, orderNumber, input, requestId, session) {
         ],
         session,
       });
-    case OrderFulfillmentAction.MARK_PACKED:
+    case OrderFulfillmentAction.MARK_PACKED: {
+      const packingInput = Array.isArray(input.packingMedia)
+        ? input.packingMedia
+        : [];
+      const verifiedPacking = [];
+      for (const media of packingInput) {
+        await mediaService.assertReadyMedia(media, {
+          purpose: MediaPurpose.ORDER_PACKING,
+          session,
+          label: "packing confirmation photo",
+        });
+        verifiedPacking.push({
+          assetId: media.assetId,
+          type: "IMAGE",
+          publicId: media.publicId,
+          url: media.url,
+          altText: media.altText,
+          uploadedAt: new Date(),
+        });
+      }
       return compareAndSet({
         actor,
         orderNumber,
@@ -379,8 +410,12 @@ async function applyAction(actor, orderNumber, input, requestId, session) {
         requestId,
         fromStatuses: [OrderFulfillmentStatus.PROCESSING],
         toStatus: OrderFulfillmentStatus.PACKED,
+        ...(verifiedPacking.length > 0
+          ? { set: { packingMedia: verifiedPacking } }
+          : {}),
         session,
       });
+    }
     case OrderFulfillmentAction.RECORD_SHIPMENT: {
       const result = await compareAndSet({
         actor,
@@ -442,6 +477,24 @@ async function applyAction(actor, orderNumber, input, requestId, session) {
         at,
         session,
       });
+      if (result.previous.packingMedia?.length > 0) {
+        const maxWindowDays = Math.max(
+          0,
+          ...(result.previous.items ?? []).map((item) =>
+            item?.exchangeEntitlement?.eligible
+              ? Number(item.exchangeEntitlement.windowDays ?? 0)
+              : 0,
+          ),
+        );
+        const deleteAfter = new Date(
+          at.getTime() + (maxWindowDays + 7) * 86_400_000,
+        );
+        await Order.updateOne(
+          { _id: result.previous._id },
+          { $set: { packingMediaDeleteAfter: deleteAfter } },
+          { session },
+        );
+      }
       return result;
     }
     case OrderFulfillmentAction.CANCEL:

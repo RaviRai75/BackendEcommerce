@@ -1,8 +1,16 @@
 import mongoose from "mongoose";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { app } from "../../../src/app.js";
 import { resetAllRateLimits } from "../../../src/middleware/rateLimiters.js";
+import { Exchange, ExchangeStatus } from "../../../src/modules/exchanges/exchange.model.js";
+import {
+  MediaAsset,
+  MediaAssetStatus,
+  MediaPurpose,
+} from "../../../src/modules/media/mediaAsset.model.js";
+import { cleanupExpiredPackingMedia } from "../../../src/modules/orders/packingMediaCleanup.service.js";
+import { cloudinaryProvider } from "../../../src/services/media/cloudinary.adapter.js";
 import {
   Category,
   CategoryStatus,
@@ -128,6 +136,7 @@ async function seedOrder(account, overrides = {}) {
         lineMerchandiseSubtotalPaise: 12_000 * quantity,
         lineCompareAtSubtotalPaise: 15_000 * quantity,
         lineProductDiscountPaise: 3_000 * quantity,
+        ...(overrides.itemOverrides ?? {}),
       },
     ],
     shippingAddress: {
@@ -349,6 +358,9 @@ describe("admin order operations", () => {
       "deliveredAt",
       "releasedAt",
       "releaseReason",
+      "packingMedia",
+      "packingMediaDeleteAfter",
+      "packingMediaCleanedAt",
       "shipment",
       "history",
       "relatedExchanges",
@@ -770,5 +782,169 @@ describe("admin order operations", () => {
         action: AuditAction.ORDER_CANCELLED,
       }),
     ).toBe(1);
+  });
+
+  it("stores admin packing photos on MARK_PACKED and auto-deletes them 7 days after window closes", async () => {
+    const admin = await createAdmin();
+    const customer = await registerUser(app);
+    const product = await seedProduct({ stock: 3 });
+    const order = await seedOrder(customer, {
+      product,
+      fulfillmentStatus: OrderFulfillmentStatus.PROCESSING,
+      paymentMethod: OrderPaymentMethod.COD,
+      paymentStatus: OrderPaymentStatus.COD_DUE,
+      itemOverrides: {
+        lineToken: `tok_${"a".repeat(24)}`,
+        exchangeEntitlement: {
+          eligible: true,
+          productEligible: true,
+          policyAvailable: true,
+          policyKey: "CUSTOMER_EXCHANGE",
+          policyVersion: 1,
+          windowDays: 7,
+          reasons: [{ code: "DAMAGED_PRODUCT", label: "Damaged", minPhotos: 1 }],
+        },
+      },
+    });
+
+    const publicId = `packing/${crypto.randomUUID()}`;
+    const url = `https://res.cloudinary.com/${process.env.CLOUDINARY_CLOUD_NAME}/image/upload/${publicId}.jpg`;
+    const asset = await MediaAsset.create({
+      purpose: MediaPurpose.ORDER_PACKING,
+      publicId,
+      providerAssetId: `prov-${Date.now()}`,
+      mediaType: "IMAGE",
+      resourceType: "image",
+      status: MediaAssetStatus.READY,
+      createdBy: admin.user.id,
+      expectedMimeType: "image/jpeg",
+      claimedBytes: 1024,
+      issuedAt: new Date(Date.now() - 10_000),
+      expiresAt: new Date(Date.now() + 60_000),
+      uploadedAt: new Date(),
+      secureUrl: url,
+      format: "jpg",
+      bytes: 1024,
+      width: 1000,
+      height: 1000,
+      version: 1,
+    });
+
+    const packed = await request(app)
+      .post(`/api/admin/orders/${order.orderNumber}/actions`)
+      .set(bearer(admin))
+      .send({
+        action: OrderFulfillmentAction.MARK_PACKED,
+        expectedVersion: 0,
+        packingMedia: [
+          {
+            assetId: asset._id.toString(),
+            type: "IMAGE",
+            url,
+            publicId,
+            altText: `Packing proof ${order.orderNumber}`,
+          },
+        ],
+      });
+    expect(packed.status, JSON.stringify(packed.body)).toBe(200);
+    expect(packed.body.data.packingMedia).toHaveLength(1);
+
+    const shipped = await request(app)
+      .post(`/api/admin/orders/${order.orderNumber}/actions`)
+      .set(bearer(admin))
+      .send({
+        action: OrderFulfillmentAction.RECORD_SHIPMENT,
+        expectedVersion: 1,
+        courier: "DTDC",
+        awb: "AWB-PACK-1",
+        trackingId: "TRK-PACK-1",
+        shipmentId: "SHP-PACK-1",
+      });
+    expect(shipped.status).toBe(200);
+
+    const out = await request(app)
+      .post(`/api/admin/orders/${order.orderNumber}/actions`)
+      .set(bearer(admin))
+      .send({
+        action: OrderFulfillmentAction.MARK_OUT_FOR_DELIVERY,
+        expectedVersion: 2,
+      });
+    expect(out.status).toBe(200);
+
+    const delivered = await request(app)
+      .post(`/api/admin/orders/${order.orderNumber}/actions`)
+      .set(bearer(admin))
+      .send({
+        action: OrderFulfillmentAction.MARK_DELIVERED,
+        expectedVersion: 3,
+      });
+    expect(delivered.status).toBe(200);
+    const deleteAfter = new Date(delivered.body.data.packingMediaDeleteAfter);
+    const deliveredAt = new Date(delivered.body.data.deliveredAt);
+    const days = (deleteAfter.getTime() - deliveredAt.getTime()) / 86_400_000;
+    // windowDays (7) + 7 days grace = 14 days
+    expect(Math.round(days)).toBe(14);
+
+    // Not deleted yet while inside grace period
+    const deleteSpy = vi
+      .spyOn(cloudinaryProvider, "deleteAsset")
+      .mockResolvedValue({ result: "ok" });
+    const early = await cleanupExpiredPackingMedia({
+      now: new Date(deliveredAt.getTime() + 10 * 86_400_000),
+    });
+    expect(early.cleaned).toBe(0);
+    expect(deleteSpy).not.toHaveBeenCalled();
+
+    // Deferred if an open exchange/return exists
+    const openExchange = await Exchange.create({
+      exchangeNumber: `EXC-HOLD-${Date.now()}`,
+      requestType: "RETURN",
+      user: customer.user.id,
+      order: order._id,
+      orderNumber: order.orderNumber,
+      lineToken: `tok_${"a".repeat(24)}`,
+      idempotencyKeyHash: `hold-${Date.now()}`,
+      requestFingerprint: `fp-${Date.now()}`,
+      source: {
+        productId: product._id,
+        variantId: product.variants[0]._id,
+        productName: product.name,
+        sku: product.variants[0].sku,
+        size: "M",
+        colour: "Wine",
+        quantity: 1,
+      },
+      policy: {
+        key: "CUSTOMER_EXCHANGE",
+        version: 1,
+        windowDays: 7,
+        reason: "DAMAGED_PRODUCT",
+        reasonLabel: "Damaged",
+        minPhotos: 1,
+      },
+      deliveredAt,
+      windowEndsAt: new Date(deliveredAt.getTime() + 7 * 86_400_000),
+      reason: "DAMAGED_PRODUCT",
+      status: ExchangeStatus.REQUESTED,
+      history: [{ status: ExchangeStatus.REQUESTED, at: new Date() }],
+    });
+    const held = await cleanupExpiredPackingMedia({
+      now: new Date(deleteAfter.getTime() + 60_000),
+    });
+    expect(held.deferred).toBe(1);
+    expect(deleteSpy).not.toHaveBeenCalled();
+
+    // Once exchange finishes and 7 days elapse, cleanup deletes from Cloudinary
+    await Exchange.updateOne(
+      { _id: openExchange._id },
+      { $set: { status: ExchangeStatus.COMPLETED } },
+    );
+    const futureAfterClose = new Date(Date.now() + 20 * 86_400_000);
+    const done = await cleanupExpiredPackingMedia({ now: futureAfterClose });
+    expect(done.cleaned).toBe(1);
+    expect(deleteSpy).toHaveBeenCalledTimes(1);
+    expect((await MediaAsset.findById(asset._id)).status).toBe(
+      MediaAssetStatus.DELETED,
+    );
   });
 });

@@ -27,6 +27,7 @@ import {
 } from "../../modules/system/auditLog.model.js";
 import { cloudinaryProvider } from "./cloudinary.adapter.js";
 import { Exchange } from "../../modules/exchanges/exchange.model.js";
+import { Order } from "../../modules/orders/order.model.js";
 import { CustomRequest } from "../../modules/customization/customRequest.model.js";
 import { Review } from "../../modules/reviews/review.model.js";
 import { WorkGalleryPhoto } from "../../modules/workGallery/workGalleryPhoto.model.js";
@@ -283,6 +284,7 @@ async function hasPersistedMediaReference(
       ],
     }),
     Exchange.exists({ "photos.assetId": assetId }),
+    Order.exists({ "packingMedia.assetId": assetId }),
     Review.exists({ "photo.assetId": assetId }),
     CustomRequest.exists({ "references.assetId": assetId }),
   ];
@@ -310,6 +312,7 @@ async function claimReadyEditorialOrphan(id, { now, cutoff }) {
           MediaPurpose.EXCHANGE_REQUEST,
           MediaPurpose.REVIEW,
           MediaPurpose.CUSTOM_REQUEST_REFERENCE,
+          MediaPurpose.ORDER_PACKING,
         ],
       },
       uploadedAt: { $lte: cutoff },
@@ -555,6 +558,7 @@ export const mediaService = {
           MediaPurpose.EXCHANGE_REQUEST,
           MediaPurpose.REVIEW,
           MediaPurpose.CUSTOM_REQUEST_REFERENCE,
+          MediaPurpose.ORDER_PACKING,
         ],
       },
       uploadedAt: { $lte: editorialCutoff },

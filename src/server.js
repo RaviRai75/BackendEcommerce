@@ -13,11 +13,26 @@ import { app } from "./app.js";
 import { env, isProduction } from "./config/env.js";
 import { connectDatabase, disconnectDatabase } from "./config/database.js";
 import { configureHttpServer } from "./config/httpServer.js";
+import { cleanupExpiredPackingMedia } from "./modules/orders/packingMediaCleanup.service.js";
+import { mediaService } from "./services/media/media.service.js";
 import { logger } from "./utils/logger.js";
 
 /** @type {import('node:http').Server | undefined} */
 let server;
 let shuttingDown = false;
+let cleanupTimer;
+let startupCleanupTimer;
+
+const CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+async function runMaintenanceCleanup() {
+  try {
+    await cleanupExpiredPackingMedia();
+    await mediaService.reconcileExpiredUploads();
+  } catch (error) {
+    logger.warn({ err: error }, "periodic media cleanup pass failed");
+  }
+}
 
 async function start() {
   await connectDatabase();
@@ -30,12 +45,19 @@ async function start() {
       );
     }),
   );
+
+  startupCleanupTimer = setTimeout(runMaintenanceCleanup, 30_000);
+  startupCleanupTimer.unref?.();
+  cleanupTimer = setInterval(runMaintenanceCleanup, CLEANUP_INTERVAL_MS);
+  cleanupTimer.unref?.();
 }
 
 /** Stop accepting connections, finish in-flight requests, close the database, exit. */
 async function shutdown(signal, exitCode = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
+  if (startupCleanupTimer) clearTimeout(startupCleanupTimer);
+  if (cleanupTimer) clearInterval(cleanupTimer);
   logger.info({ signal }, "shutting down");
 
   // If something hangs, do not wait forever — the platform will SIGKILL us

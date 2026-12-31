@@ -29,6 +29,7 @@ export const MediaPurpose = {
   EXCHANGE_REQUEST: "EXCHANGE_REQUEST",
   REVIEW: "REVIEW",
   CUSTOM_REQUEST_REFERENCE: "CUSTOM_REQUEST_REFERENCE",
+  ORDER_PACKING: "ORDER_PACKING",
 };
 
 export const MediaPurposePrefix = {
@@ -39,11 +40,13 @@ export const MediaPurposePrefix = {
   [MediaPurpose.EXCHANGE_REQUEST]: "exchanges",
   [MediaPurpose.REVIEW]: "reviews",
   [MediaPurpose.CUSTOM_REQUEST_REFERENCE]: "custom-requests",
+  [MediaPurpose.ORDER_PACKING]: "packing",
 };
 
 export const MediaDeletionReason = {
   ADMIN: "ADMIN",
   RECONCILIATION: "RECONCILIATION",
+  RETENTION: "RETENTION",
 };
 
 const mediaAssetSchema = createSchema(
@@ -57,7 +60,7 @@ const mediaAssetSchema = createSchema(
     publicId: {
       ...shortText({ required: true, max: 255 }),
       match: [
-        /^(?:products|home|collections|categories|exchanges|reviews|custom-requests)\/[a-f0-9-]{36}$/,
+        /^(?:products|home|collections|categories|exchanges|reviews|custom-requests|packing)\/[a-f0-9-]{36}$/,
         "Media must use a generated server-owned public ID.",
       ],
       validate: {

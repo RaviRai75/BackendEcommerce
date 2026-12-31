@@ -59,6 +59,7 @@ export const createUploadIntentSchema = strictObject({
       MediaPurpose.HOME_HERO,
       MediaPurpose.COLLECTION,
       MediaPurpose.CATEGORY,
+      MediaPurpose.ORDER_PACKING,
     ])
     .default(MediaPurpose.PRODUCT),
   fileName: safeFileName,

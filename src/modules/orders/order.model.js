@@ -188,6 +188,24 @@ const couponSnapshotSchema = new mongoose.Schema(
   { strict: "throw", _id: false, versionKey: false },
 );
 
+const packingMediaSchema = new mongoose.Schema(
+  {
+    assetId: { ...ref("MediaAsset", { required: true }), immutable: true },
+    type: {
+      type: String,
+      required: true,
+      enum: ["IMAGE"],
+      default: "IMAGE",
+      immutable: true,
+    },
+    publicId: shortText({ required: true, max: 255, immutable: true }),
+    url: shortText({ required: true, max: 1000, immutable: true }),
+    altText: shortText({ required: true, max: 180, immutable: true }),
+    uploadedAt: { type: Date, required: true, default: Date.now, immutable: true },
+  },
+  { strict: "throw", _id: false, versionKey: false },
+);
+
 const historySchema = new mongoose.Schema(
   {
     domain: {
@@ -254,6 +272,16 @@ const orderSchema = createSchema(
     statusHistory: { type: [historySchema], default: [] },
     itemCount: { type: Number, required: true, min: 1, immutable: true },
     cartCleared: { type: Boolean, required: true, immutable: true },
+    packingMedia: {
+      type: [packingMediaSchema],
+      default: [],
+      validate: {
+        validator: (items) => !items || items.length <= 5,
+        message: "Orders support at most 5 packing confirmation photos.",
+      },
+    },
+    packingMediaDeleteAfter: Date,
+    packingMediaCleanedAt: Date,
     paidAt: Date,
     deliveredAt: Date,
     releasedAt: Date,
@@ -289,5 +317,9 @@ orderSchema.index({
   paymentStatus: 1,
   deliveredAt: -1,
 });
+orderSchema.index(
+  { packingMediaDeleteAfter: 1, packingMediaCleanedAt: 1 },
+  { sparse: true },
+);
 
 export const Order = registerModel("Order", orderSchema);

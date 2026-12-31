@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { verifiedImageAttachmentSchema } from "../media/media.validator.js";
 import {
   emailSchema,
   paginationSchema,
@@ -122,6 +123,7 @@ const adminActionSchemas = [
   strictObject({
     action: z.literal(OrderFulfillmentAction.MARK_PACKED),
     expectedVersion: expectedVersionSchema,
+    packingMedia: z.array(verifiedImageAttachmentSchema).max(5).optional(),
   }),
   strictObject({
     action: z.literal(OrderFulfillmentAction.RECORD_SHIPMENT),

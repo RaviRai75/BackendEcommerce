@@ -23,6 +23,7 @@ import {
   Exchange,
   ExchangeAction,
   ExchangeQcResult,
+  ExchangeRequestType,
   ExchangeStatus,
 } from "./exchange.model.js";
 import {
@@ -36,6 +37,7 @@ const AUDIT_ACTION_FOR = Object.freeze({
   [ExchangeAction.APPROVE]: AuditAction.EXCHANGE_APPROVED,
   [ExchangeAction.REJECT]: AuditAction.EXCHANGE_REJECTED,
   [ExchangeAction.RECORD_FEE]: AuditAction.EXCHANGE_FEE_RECORDED,
+  [ExchangeAction.CONFIRM_FEE_PAYMENT]: AuditAction.EXCHANGE_FEE_PAID,
   [ExchangeAction.RECORD_REVERSE_SHIPMENT]:
     AuditAction.EXCHANGE_REVERSE_SHIPMENT_RECORDED,
   [ExchangeAction.MARK_RECEIVED]: AuditAction.EXCHANGE_RECEIVED,
@@ -47,6 +49,7 @@ const AUDIT_ACTION_FOR = Object.freeze({
 
 const ADMIN_LIST_FIELDS = [
   "exchangeNumber",
+  "requestType",
   "__v",
   "user",
   "orderNumber",
@@ -64,11 +67,14 @@ const ADMIN_LIST_FIELDS = [
 
 const ADMIN_FIELDS = [
   "exchangeNumber",
+  "requestType",
   "__v",
   "user",
+  "order",
   "orderNumber",
   "source",
   "replacement",
+  "refund",
   "policy",
   "deliveredAt",
   "windowEndsAt",
@@ -89,6 +95,7 @@ const ACTOR_POPULATIONS = [
   { path: "user", select: "name email phone" },
   { path: "history.actor", select: "name email" },
   { path: "fee.recordedBy", select: "name email" },
+  { path: "refund.recordedBy", select: "name email" },
   { path: "reverseShipment.recordedBy", select: "name email" },
   { path: "replacementShipment.recordedBy", select: "name email" },
   { path: "qc.recordedBy", select: "name email" },
@@ -216,7 +223,25 @@ async function loadAdminExchange(exchangeNumber) {
     .populate(ACTOR_POPULATIONS)
     .lean();
   if (!exchange) throw exchangeNotFound();
-  return exchange;
+  const parentOrder = exchange.order
+    ? await Order.findById(exchange.order)
+        .select("packingMedia packingMediaDeleteAfter packingMediaCleanedAt")
+        .lean()
+    : null;
+  return {
+    ...exchange,
+    packingProof: parentOrder
+      ? {
+          photos: (parentOrder.packingMedia ?? []).map((item) => ({
+            url: item.publicId ? safePhotoUrl(item) : item.url,
+            altText: item.altText,
+            uploadedAt: item.uploadedAt ?? null,
+          })),
+          deleteAfter: parentOrder.packingMediaDeleteAfter ?? null,
+          cleanedAt: parentOrder.packingMediaCleanedAt ?? null,
+        }
+      : { photos: [], deleteAfter: null, cleanedAt: null },
+  };
 }
 
 function escapeRegex(value) {
@@ -287,6 +312,7 @@ async function recordReplacementShipment(
     set: {
       replacementShipment: shipmentSnapshot(actor, input, now),
     },
+    extraConditions: [{ requestType: { $ne: ExchangeRequestType.RETURN } }],
     session,
   });
   const replacement = result.previous.replacement;
@@ -421,7 +447,28 @@ async function applyAction(actor, exchangeNumber, input, requestId, session) {
             recordedBy: actor._id,
           },
         },
-        extraConditions: [{ fee: { $exists: false } }],
+        extraConditions: [
+          { fee: { $exists: false } },
+          { requestType: { $ne: ExchangeRequestType.RETURN } },
+        ],
+        session,
+      });
+    }
+    case ExchangeAction.CONFIRM_FEE_PAYMENT: {
+      const now = new Date();
+      return compareAndSet({
+        actor,
+        exchangeNumber,
+        input,
+        requestId,
+        fromStatuses: [ExchangeStatus.FEE_DUE],
+        toStatus: ExchangeStatus.FEE_PAID,
+        set: {
+          "fee.paidAt": now,
+          ...(input.paymentReference
+            ? { "fee.paymentReference": input.paymentReference }
+            : {}),
+        },
         session,
       });
     }
@@ -487,7 +534,41 @@ async function applyAction(actor, exchangeNumber, input, requestId, session) {
         requestId,
         session,
       );
-    case ExchangeAction.COMPLETE:
+    case ExchangeAction.COMPLETE: {
+      const current = await Exchange.findOne({ exchangeNumber })
+        .select("requestType status")
+        .session(session)
+        .lean();
+      if (!current) throw exchangeNotFound();
+      const isReturn = current.requestType === ExchangeRequestType.RETURN;
+      if (isReturn) {
+        const now = new Date();
+        return compareAndSet({
+          actor,
+          exchangeNumber,
+          input,
+          requestId,
+          fromStatuses: [ExchangeStatus.QC_PASSED],
+          toStatus: ExchangeStatus.COMPLETED,
+          ...(input.refundAmountPaise !== undefined
+            ? {
+                set: {
+                  refund: {
+                    amountPaise: input.refundAmountPaise,
+                    currency: "INR",
+                    ...(input.refundReference
+                      ? { reference: input.refundReference }
+                      : {}),
+                    recordedAt: now,
+                    recordedBy: actor._id,
+                  },
+                },
+              }
+            : {}),
+          extraConditions: [{ requestType: ExchangeRequestType.RETURN }],
+          session,
+        });
+      }
       return compareAndSet({
         actor,
         exchangeNumber,
@@ -498,6 +579,7 @@ async function applyAction(actor, exchangeNumber, input, requestId, session) {
         extraConditions: [{ replacementShipment: { $exists: true } }],
         session,
       });
+    }
     default:
       throw invalidTransition();
   }
@@ -515,6 +597,8 @@ function exchangeNotificationType(input, result) {
       return result.toStatus === ExchangeStatus.FEE_DUE
         ? NotificationType.EXCHANGE_FEE_DUE
         : null;
+    case ExchangeAction.CONFIRM_FEE_PAYMENT:
+      return NotificationType.EXCHANGE_FEE_PAID;
     case ExchangeAction.RECORD_REVERSE_SHIPMENT:
       return NotificationType.EXCHANGE_REVERSE_PICKUP;
     case ExchangeAction.MARK_RECEIVED:
