@@ -19,11 +19,18 @@ import {
   hashRefreshToken,
   verifyAccessToken,
 } from "../../../src/modules/auth/token.service.js";
-import { REFRESH_COOKIE_NAME } from "../../../src/config/cookies.js";
+import {
+  ADMIN_CSRF_COOKIE_NAME,
+  ADMIN_REFRESH_COOKIE_NAME,
+  CSRF_COOKIE_NAME,
+  REFRESH_COOKIE_NAME,
+} from "../../../src/config/cookies.js";
 import { useTestDatabase } from "../../helpers/database.js";
 import {
+  buildRegistration,
   parseCookies,
   postWithSession,
+  promoteToAdmin,
   registerUser,
 } from "../../helpers/auth.js";
 
@@ -475,5 +482,76 @@ describe("access token claims", () => {
 
   it("rejects a malformed token", () => {
     expect(() => verifyAccessToken("not.a.jwt")).toThrow();
+  });
+});
+
+describe("session longevity & transient error resilience", () => {
+  it("issues 90-day cookies and session expiry for customers while keeping admin at 7 days", async () => {
+    const before = Date.now();
+    const customer = await registerUser(app);
+    const customerCookies = parseCookies(customer.response);
+    expect(customerCookies[REFRESH_COOKIE_NAME]?.attributes["max-age"]).toBe(
+      String(90 * 24 * 60 * 60),
+    );
+    expect(customerCookies[CSRF_COOKIE_NAME]?.attributes["max-age"]).toBe(
+      String(90 * 24 * 60 * 60),
+    );
+
+    const customerSession = await Session.findOne({
+      user: customer.user.id,
+      tokenHash: hashRefreshToken(customer.refreshToken),
+      revokedAt: { $exists: false },
+    }).lean();
+    expect(customerSession).not.toBeNull();
+    const customerDays =
+      (new Date(customerSession.expiresAt).getTime() - before) / 86_400_000;
+    expect(customerDays).toBeGreaterThan(89);
+    expect(customerDays).toBeLessThanOrEqual(90.1);
+
+    const adminReg = buildRegistration({ email: "admin-longevity@example.test" });
+    await request(app).post("/api/auth/register").send(adminReg);
+    await promoteToAdmin(adminReg.email);
+
+    const adminBefore = Date.now();
+    const adminLogin = await request(app)
+      .post("/api/auth/admin/login")
+      .set("Origin", "http://localhost:5173")
+      .send({ email: adminReg.email, password: adminReg.password });
+    expect(adminLogin.status).toBe(200);
+    const adminCookies = parseCookies(adminLogin);
+    expect(adminCookies[ADMIN_REFRESH_COOKIE_NAME]?.attributes["max-age"]).toBe(
+      String(7 * 24 * 60 * 60),
+    );
+    expect(adminCookies[ADMIN_CSRF_COOKIE_NAME]?.attributes["max-age"]).toBe(
+      String(7 * 24 * 60 * 60),
+    );
+
+    const adminSession = await Session.findOne({
+      user: adminLogin.body.data.user.id,
+      tokenHash: hashRefreshToken(adminCookies[ADMIN_REFRESH_COOKIE_NAME].value),
+      revokedAt: { $exists: false },
+    }).lean();
+    expect(adminSession).not.toBeNull();
+    const adminDays =
+      (new Date(adminSession.expiresAt).getTime() - adminBefore) / 86_400_000;
+    expect(adminDays).toBeGreaterThan(6.5);
+    expect(adminDays).toBeLessThanOrEqual(7.1);
+  });
+
+  it("does not clear refresh or csrf cookies on transient 500 refresh failures", async () => {
+    const { refreshToken, csrfToken } = await registerUser(app);
+    vi.spyOn(authService, "refresh").mockRejectedValueOnce(
+      new Error("transient database failure"),
+    );
+
+    const response = await postWithSession(app, "/api/auth/refresh", {
+      refreshToken,
+      csrfToken,
+    });
+
+    expect(response.status).toBe(500);
+    const cookies = parseCookies(response);
+    expect(cookies[REFRESH_COOKIE_NAME]).toBeUndefined();
+    expect(cookies[CSRF_COOKIE_NAME]).toBeUndefined();
   });
 });

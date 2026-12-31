@@ -465,6 +465,9 @@ function drawTotals(doc, invoice) {
   if (pricing.codSurchargePaise > 0) {
     rows.push(["Pay-on-delivery fee", formatPaise(pricing.codSurchargePaise)]);
   }
+  if (pricing.prepaidSurchargePaise > 0) {
+    rows.push(["Online payment fee", formatPaise(pricing.prepaidSurchargePaise)]);
+  }
 
   const rowHeight = 15;
   const blockHeight = rows.length * rowHeight + 46;

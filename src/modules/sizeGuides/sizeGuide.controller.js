@@ -1,5 +1,9 @@
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import {
+  sendPublicCached,
+  sendPublicPaginated,
+} from "../../utils/publicCache.js";
+import {
   sendCreated,
   sendPaginated,
   sendSuccess,
@@ -8,11 +12,23 @@ import { sizeGuideService } from "./sizeGuide.service.js";
 
 export const listPublicSizeGuides = asyncHandler(async (req, res) => {
   const result = await sizeGuideService.listPublic(req.query);
-  sendPaginated(res, result.guides, result);
+  sendPublicPaginated(
+    req,
+    res,
+    result.guides,
+    result,
+    {},
+    { cacheControl: "public, max-age=120, stale-while-revalidate=300" },
+  );
 });
 
 export const getPublicSizeGuide = asyncHandler(async (req, res) => {
-  sendSuccess(res, await sizeGuideService.getPublicBySlug(req.params.slug));
+  sendPublicCached(
+    req,
+    res,
+    await sizeGuideService.getPublicBySlug(req.params.slug),
+    { cacheControl: "public, max-age=120, stale-while-revalidate=300" },
+  );
 });
 
 export const listAdminSizeGuides = asyncHandler(async (req, res) => {

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { supportsTransactions } from "../../config/database.js";
 import { AppError } from "../../utils/AppError.js";
 import { ErrorCode } from "../../utils/errorCodes.js";
+import { invalidateCatalogueCache } from "../../utils/publicCache.js";
 import { withCatalogueWrite } from "../catalogue/catalogueWrite.js";
 import { notificationService } from "../notifications/notification.service.js";
 import { auditService } from "../system/audit.service.js";
@@ -224,6 +225,8 @@ export const productInventoryService = {
         },
         { transactional: true },
       );
+      invalidateCatalogueCache();
+      return committed;
     } catch (error) {
       const committed = await replayFor(actor, keyHash, requestFingerprint);
       if (committed) return { replayed: true, transaction: committed };

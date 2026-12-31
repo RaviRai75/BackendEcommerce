@@ -54,8 +54,16 @@ export const REFRESH_COOKIE_PATH = `${env.API_PREFIX}/auth`;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+function maxAgeForAudience(audience = AuthAudience.CUSTOMER) {
+  const days =
+    audience === AuthAudience.ADMIN
+      ? env.ADMIN_REFRESH_TOKEN_TTL_DAYS
+      : env.REFRESH_TOKEN_TTL_DAYS;
+  return days * DAY_MS;
+}
+
 /** @returns {import('express').CookieOptions} */
-export function refreshCookieOptions() {
+export function refreshCookieOptions(audience = AuthAudience.CUSTOMER) {
   return {
     httpOnly: true,
     // Always true in production. Left off locally because http://localhost
@@ -63,7 +71,7 @@ export function refreshCookieOptions() {
     secure: isProduction,
     sameSite: isProduction ? "none" : "lax",
     path: REFRESH_COOKIE_PATH,
-    maxAge: env.REFRESH_TOKEN_TTL_DAYS * DAY_MS,
+    maxAge: maxAgeForAudience(audience),
   };
 }
 
@@ -74,7 +82,7 @@ export function refreshCookieOptions() {
  *
  * @returns {import('express').CookieOptions}
  */
-export function csrfCookieOptions() {
+export function csrfCookieOptions(audience = AuthAudience.CUSTOMER) {
   return {
     httpOnly: false,
     secure: isProduction,
@@ -82,7 +90,7 @@ export function csrfCookieOptions() {
     // Site-wide: the client reads it once and sends it with every state-changing
     // request that relies on the cookie.
     path: "/",
-    maxAge: env.REFRESH_TOKEN_TTL_DAYS * DAY_MS,
+    maxAge: maxAgeForAudience(audience),
   };
 }
 
@@ -92,13 +100,13 @@ export function csrfCookieOptions() {
  *
  * @returns {import('express').CookieOptions}
  */
-export function clearRefreshCookieOptions() {
-  const { maxAge, ...rest } = refreshCookieOptions();
+export function clearRefreshCookieOptions(audience = AuthAudience.CUSTOMER) {
+  const { maxAge, ...rest } = refreshCookieOptions(audience);
   return rest;
 }
 
 /** @returns {import('express').CookieOptions} */
-export function clearCsrfCookieOptions() {
-  const { maxAge, ...rest } = csrfCookieOptions();
+export function clearCsrfCookieOptions(audience = AuthAudience.CUSTOMER) {
+  const { maxAge, ...rest } = csrfCookieOptions(audience);
   return rest;
 }

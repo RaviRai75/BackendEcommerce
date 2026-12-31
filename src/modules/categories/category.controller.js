@@ -1,4 +1,5 @@
 import { asyncHandler } from "../../utils/asyncHandler.js";
+import { sendPublicCached } from "../../utils/publicCache.js";
 import {
   sendCreated,
   sendPaginated,
@@ -6,12 +7,16 @@ import {
 } from "../../utils/response.js";
 import { categoryService } from "./category.service.js";
 
-export const listCategories = asyncHandler(async (_req, res) => {
-  sendSuccess(res, await categoryService.listPublic());
+export const listCategories = asyncHandler(async (req, res) => {
+  sendPublicCached(req, res, await categoryService.listPublic(), {
+    cacheControl: "public, max-age=60, stale-while-revalidate=300",
+  });
 });
 
 export const getCategory = asyncHandler(async (req, res) => {
-  sendSuccess(res, await categoryService.getPublicBySlug(req.params.slug));
+  sendPublicCached(req, res, await categoryService.getPublicBySlug(req.params.slug), {
+    cacheControl: "public, max-age=60, stale-while-revalidate=300",
+  });
 });
 
 export const listAdminCategories = asyncHandler(async (req, res) => {

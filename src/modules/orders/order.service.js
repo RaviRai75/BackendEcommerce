@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { supportsTransactions } from "../../config/database.js";
 import { AppError } from "../../utils/AppError.js";
 import { ErrorCode } from "../../utils/errorCodes.js";
+import { invalidateCatalogueCache } from "../../utils/publicCache.js";
 import { abandonedCartEventService } from "../cart/abandonedCartEvent.service.js";
 import { Cart } from "../cart/cart.model.js";
 import { Coupon } from "../coupons/coupon.model.js";
@@ -11,6 +12,7 @@ import {
   ProductStatus,
   ProductVariantStatus,
 } from "../products/product.model.js";
+import { mediaService } from "../../services/media/media.service.js";
 import { notificationService } from "../notifications/notification.service.js";
 import {
   NotificationTargetKind,
@@ -46,6 +48,7 @@ import {
   OrderPaymentStatus,
   OrderPlacementStatus,
 } from "./order.model.js";
+import { ORDER_SEQUENCE_KEY, OrderSequence } from "./orderSequence.model.js";
 import { assertPlacementReleasable } from "./order.stateMachine.js";
 import { orderInvoiceService } from "./orderInvoice.service.js";
 import { releaseOrderResources } from "./orderRelease.service.js";
@@ -87,6 +90,27 @@ function retryableTransactionError(error) {
     Boolean(error?.hasErrorLabel?.("TransientTransactionError")) ||
     error?.code === 112
   );
+}
+
+async function ensureOrderSequenceSeeded() {
+  try {
+    await OrderSequence.updateOne(
+      { key: ORDER_SEQUENCE_KEY },
+      { $setOnInsert: { value: 10000 } },
+      { upsert: true },
+    );
+  } catch (error) {
+    if (error?.code !== 11000) throw error;
+  }
+}
+
+async function nextOrderNumber(session) {
+  const row = await OrderSequence.findOneAndUpdate(
+    { key: ORDER_SEQUENCE_KEY },
+    { $inc: { value: 1 } },
+    { new: true, session },
+  );
+  return `DLF-${row.value}`;
 }
 
 async function runTransaction(work) {
@@ -421,6 +445,7 @@ const CUSTOMER_ORDER_LIST_FIELDS = [
   "paymentStatus",
   "fulfillmentStatus",
   "itemCount",
+  "items.productId",
   "items.productName",
   "items.size",
   "items.colour",
@@ -439,6 +464,7 @@ const CUSTOMER_ORDER_DETAIL_FIELDS = [
   "paymentStatus",
   "fulfillmentStatus",
   "itemCount",
+  "items.productId",
   "items.productName",
   "items.sku",
   "items.size",
@@ -466,6 +492,7 @@ const CUSTOMER_ORDER_DETAIL_FIELDS = [
   "pricing.merchandiseAfterCouponPaise",
   "pricing.deliveryChargePaise",
   "pricing.codSurchargePaise",
+  "pricing.prepaidSurchargePaise",
   "pricing.finalTotalPaise",
   "coupon.code",
   "coupon.discountPaise",
@@ -512,6 +539,59 @@ function customerCancellationReason(note) {
     .slice(0, 160);
 }
 
+export async function loadOrderProductMediaMap(orders = [], { session = null } = {}) {
+  const ids = [
+    ...new Set(
+      (Array.isArray(orders) ? orders : [orders])
+        .flatMap((order) => order?.items ?? [])
+        .map((item) => item?.productId?.toString())
+        .filter((id) => id && mongoose.isValidObjectId(id)),
+    ),
+  ];
+  if (ids.length === 0) return new Map();
+
+  let query = Product.find({ _id: { $in: ids } }).select(
+    "_id slug name status media",
+  );
+  if (session) query = query.session(session);
+  const products = await query.lean();
+
+  const map = new Map();
+  for (const product of products) {
+    const orderedMedia = [...(product.media ?? [])].sort(
+      (left, right) => (left.position ?? 0) - (right.position ?? 0),
+    );
+    const primary =
+      orderedMedia.find((entry) => entry.type === "IMAGE") ?? orderedMedia[0];
+    let thumbnailUrl = null;
+    if (primary) {
+      if (primary.type === "IMAGE") {
+        const delivery = primary.publicId
+          ? mediaService.deliveryForProductMedia(primary)
+          : null;
+        thumbnailUrl =
+          (primary.publicId
+            ? mediaService.optimizedImageUrl(primary.publicId, { width: 240 })
+            : null) ??
+          delivery?.optimizedUrl ??
+          primary.url ??
+          null;
+      } else {
+        const delivery = primary.publicId
+          ? mediaService.deliveryForProductMedia(primary)
+          : null;
+        thumbnailUrl = primary.posterUrl ?? delivery?.posterUrl ?? null;
+      }
+    }
+    map.set(product._id.toString(), {
+      slug: product.status === ProductStatus.PUBLISHED ? product.slug : null,
+      thumbnailUrl,
+      altText: primary?.altText ?? product.name,
+    });
+  }
+  return map;
+}
+
 export const orderService = {
   async listMine(actor, { page, limit, status }) {
     const filter = customerOrderFilter(actor._id, status);
@@ -524,8 +604,9 @@ export const orderService = {
         .lean(),
       Order.countDocuments(filter),
     ]);
+    const productMediaMap = await loadOrderProductMediaMap(rows);
     return {
-      orders: rows.map(customerOrderListItem),
+      orders: rows.map((row) => customerOrderListItem(row, productMediaMap)),
       page,
       limit,
       total,
@@ -542,7 +623,7 @@ export const orderService = {
         .lean();
       if (!order) throw new AppError(ErrorCode.ORDER_NOT_FOUND);
 
-      const [shipment, invoice] = await Promise.all([
+      const [shipment, invoice, productMediaMap] = await Promise.all([
         Shipment.findOne({
           order: order._id,
           direction: ShipmentDirection.FORWARD,
@@ -552,6 +633,7 @@ export const orderService = {
           )
           .lean(),
         orderInvoiceService.summaryForOrder(order._id),
+        loadOrderProductMediaMap(order),
       ]);
       const unchanged = await Order.exists({
         _id: order._id,
@@ -559,7 +641,9 @@ export const orderService = {
         orderNumber,
         __v: order.__v,
       });
-      if (unchanged) return customerOrderDetail(order, shipment, invoice);
+      if (unchanged) {
+        return customerOrderDetail(order, shipment, invoice, productMediaMap);
+      }
     }
 
     throw new AppError(ErrorCode.SERVICE_UNAVAILABLE, {
@@ -621,6 +705,7 @@ export const orderService = {
     )
       throw new AppError(ErrorCode.PAYMENT_METHOD_UNAVAILABLE);
     if (!(await supportsTransactions())) throw settingsUnavailable();
+    await ensureOrderSequenceSeeded();
 
     const cart = await Cart.findOne({ user: userId })
       .select("lines activityRevision updatedAt")
@@ -629,7 +714,6 @@ export const orderService = {
     const snapshotRevision = cart?.activityRevision ?? 0;
     if (snapshot.length === 0) throw new AppError(ErrorCode.CART_EMPTY);
     const orderId = new mongoose.Types.ObjectId();
-    const orderNumber = `ORD_${crypto.randomBytes(16).toString("base64url")}`;
 
     let committed;
     try {
@@ -639,6 +723,7 @@ export const orderService = {
           !getPaymentCapabilities().prepaidReady
         )
           throw new AppError(ErrorCode.PAYMENT_METHOD_UNAVAILABLE);
+        const orderNumber = await nextOrderNumber(session);
         const composition = await composeAuthoritativeCheckout({
           userId,
           cartLines: snapshot,
@@ -786,11 +871,13 @@ export const orderService = {
       });
     }
     await auditCreated(committed, actor, req);
+    invalidateCatalogueCache();
     return { replayed: false, receipt: orderReceipt(committed) };
   },
 
   async releasePlacement(orderId, reason = "Placement released") {
     if (!(await supportsTransactions())) throw settingsUnavailable();
+    await ensureOrderSequenceSeeded();
     const normalizedReason =
       String(reason).trim().slice(0, 160) || "Placement released";
     const result = await runTransaction(async (session) => {
@@ -808,7 +895,7 @@ export const orderService = {
       await order.save({ session });
       return { replayed: false, receipt: orderReceipt(order), order };
     });
-    if (!result.replayed)
+    if (!result.replayed) {
       await auditService.record({
         action: AuditAction.ORDER_RELEASED,
         targetType: AuditTargetType.ORDER,
@@ -821,6 +908,8 @@ export const orderService = {
           totals: orderReceipt(result.order).pricing,
         },
       });
+      invalidateCatalogueCache();
+    }
     return { replayed: result.replayed, receipt: result.receipt };
   },
 
@@ -837,6 +926,7 @@ export const orderService = {
    */
   async cancelMine(actor, orderNumber, input, req) {
     if (!(await supportsTransactions())) throw settingsUnavailable();
+    await ensureOrderSequenceSeeded();
     const userId = actor._id;
     const reason = customerCancellationReason(input?.reason);
 
@@ -891,6 +981,7 @@ export const orderService = {
         },
         req,
       });
+      invalidateCatalogueCache();
     }
     return { replayed: result.replayed, receipt: result.receipt };
   },

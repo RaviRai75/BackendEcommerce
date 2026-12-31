@@ -13,6 +13,17 @@ import { app } from "../../../src/app.js";
 import { parseEnv } from "../../../src/config/env.js";
 import { resetAllRateLimits } from "../../../src/middleware/rateLimiters.js";
 import {
+  CustomRequest,
+  CustomRequestAction,
+  CustomRequestStatus,
+  CustomRequestType,
+} from "../../../src/modules/customization/customRequest.model.js";
+import {
+  CustomOrder,
+  CustomOrderPaymentPlan,
+  CustomOrderPaymentStatus,
+} from "../../../src/modules/customization/customOrder.model.js";
+import {
   Order,
   OrderFulfillmentStatus,
   OrderPaymentMethod,
@@ -36,7 +47,7 @@ import {
 } from "../../../src/modules/system/auditLog.model.js";
 import { paymentService } from "../../../src/services/payment/index.js";
 import { signMockWebhook } from "../../../src/services/payment/adapters/mockPrepaid.adapter.js";
-import { registerUser } from "../../helpers/auth.js";
+import { promoteToAdmin, registerUser } from "../../helpers/auth.js";
 import { useTestDatabase } from "../../helpers/database.js";
 
 useTestDatabase();
@@ -511,5 +522,210 @@ describe("Task 18 payment boundary", () => {
         ],
       ]),
     );
+  });
+
+  it("supports 50/50 split custom order payment: unlocks production on 50% advance and shipment only after remaining 50% balance", async () => {
+    const owner = await registerUser(app, {
+      email: "split-custom-owner@example.test",
+    });
+    const admin = await registerUser(app, {
+      email: "split-custom-admin@example.test",
+    });
+    await promoteToAdmin(admin.registration.email);
+
+    const now = new Date();
+    const policyHash = "a".repeat(64);
+    const customRequest = await CustomRequest.create({
+      requestNumber: "CUS-10001",
+      owner: owner.user.id,
+      type: CustomRequestType.OWN_DESIGN,
+      category: {
+        id: new mongoose.Types.ObjectId(),
+        name: "Pattu Pavadai",
+        slug: "pattu-pavadai",
+        revision: 1,
+      },
+      configuration: {
+        existingProductEnabled: false,
+        ownDesignEnabled: true,
+      },
+      policy: {
+        key: "CUSTOMIZATION_POLICY",
+        revision: 1,
+        hash: policyHash,
+      },
+      requirements: {
+        description: "Custom handwoven pavadai with zari border",
+      },
+      status: CustomRequestStatus.PAYMENT_PENDING,
+      history: [
+        {
+          action: CustomRequestAction.SUBMIT,
+          status: CustomRequestStatus.PAYMENT_PENDING,
+          at: now,
+          actor: owner.user.id,
+          requestId: "req-split-init",
+          version: 0,
+        },
+      ],
+      creationIdempotencyKeyHash: "d".repeat(64),
+      creationFingerprint: "e".repeat(64),
+    });
+    const customOrder = await CustomOrder.create({
+      orderNumber: "CUS-10001-ORDER",
+      request: customRequest._id,
+      requestNumber: "CUS-10001",
+      owner: owner.user.id,
+      quote: {
+        quoteId: new mongoose.Types.ObjectId(),
+        revision: 1,
+        charges: {
+          basePaise: 100_000,
+          customizationPaise: 0,
+          materialPaise: 0,
+          otherPaise: 0,
+          shippingPaise: 0,
+          discountPaise: 0,
+          finalPaise: 100_000,
+        },
+        finalPaise: 100_000,
+        currency: "INR",
+        expiryDays: 7,
+        sentAt: now,
+        expiresAt: new Date(now.getTime() + 7 * 86_400_000),
+        policy: {
+          key: "CUSTOMIZATION_POLICY",
+          revision: 1,
+          hash: policyHash,
+          publishedAt: now,
+          snapshot: {
+            title: "Custom Policy",
+            sections: [
+              {
+                heading: "Terms",
+                paragraphs: ["Custom policy applies."],
+                bullets: [],
+              },
+            ],
+          },
+        },
+        policyRevision: 1,
+        policyHash,
+      },
+      shippingAddress: {
+        recipientName: "Anitha Rao",
+        phone: "9876543210",
+        email: "anitha@example.test",
+        addressLine1: "12 Market Road",
+        city: "Bengaluru",
+        district: "Bengaluru Urban",
+        state: "Karnataka",
+        pincode: "560001",
+      },
+      paymentMethod: "PREPAID",
+      paymentPlan: CustomOrderPaymentPlan.SPLIT_50_50,
+      advancePaise: 50_000,
+      balancePaise: 50_000,
+      paidPaise: 0,
+      paymentStatus: CustomOrderPaymentStatus.PREPAID_PENDING,
+      acceptanceIdempotencyKeyHash: "b".repeat(64),
+      acceptanceFingerprint: "c".repeat(64),
+    });
+
+    // 1. Initiate & verify 50% advance
+    const initAdvance = await request(app)
+      .post(`/api/custom-orders/${customOrder.orderNumber}/payment/initiate`)
+      .set(bearer(owner))
+      .set("Idempotency-Key", key("split-adv-1"));
+    expect(initAdvance.status).toBe(201);
+    expect(initAdvance.body.data.action.amountPaise).toBe(50_000);
+
+    const verifyAdvance = await request(app)
+      .post(`/api/custom-orders/${customOrder.orderNumber}/payment/verify`)
+      .set(bearer(owner))
+      .send({
+        attemptId: initAdvance.body.data.attemptId,
+        checkoutToken: initAdvance.body.data.action.checkoutToken,
+      });
+    expect(verifyAdvance.status).toBe(200);
+    expect(verifyAdvance.body.data.paymentStatus).toBe("CONFIRMED");
+
+    let refreshed = await CustomOrder.findById(customOrder._id).lean();
+    expect(refreshed.paymentStatus).toBe(CustomOrderPaymentStatus.ADVANCE_PAID);
+    expect(refreshed.paidPaise).toBe(50_000);
+
+    // 2. Admin can advance production to READY_TO_SHIP on ADVANCE_PAID, but cannot ship yet
+    for (const action of [
+      "START_PRODUCTION",
+      "START_QUALITY_CHECK",
+      "MARK_READY_TO_SHIP",
+    ]) {
+      const current = await CustomOrder.findById(customOrder._id).lean();
+      const prodRes = await request(app)
+        .post(
+          `/api/admin/customization/orders/${customOrder.orderNumber}/production`,
+        )
+        .set("Authorization", `Bearer ${admin.accessToken}`)
+        .send({ expectedVersion: current.__v, action });
+      expect(prodRes.status).toBe(200);
+    }
+
+    const beforeBalance = await CustomOrder.findById(customOrder._id).lean();
+    const blockedShip = await request(app)
+      .post(
+        `/api/admin/customization/orders/${customOrder.orderNumber}/fulfillment`,
+      )
+      .set("Authorization", `Bearer ${admin.accessToken}`)
+      .send({
+        expectedVersion: beforeBalance.__v,
+        action: "RECORD_SHIPMENT",
+        courier: "Shiprocket",
+        awb: "AWB123",
+        trackingId: "TRK123",
+        shipmentId: "SHP123",
+      });
+    expect(blockedShip.status).toBe(409);
+
+    // 3. Initiate & verify remaining 50% balance with a fresh idempotency key
+    const initBalance = await request(app)
+      .post(`/api/custom-orders/${customOrder.orderNumber}/payment/initiate`)
+      .set(bearer(owner))
+      .set("Idempotency-Key", key("split-bal-1"));
+    expect(initBalance.status).toBe(201);
+    expect(initBalance.body.data.action.amountPaise).toBe(50_000);
+    expect(initBalance.body.data.attemptId).not.toBe(
+      initAdvance.body.data.attemptId,
+    );
+
+    const verifyBalance = await request(app)
+      .post(`/api/custom-orders/${customOrder.orderNumber}/payment/verify`)
+      .set(bearer(owner))
+      .send({
+        attemptId: initBalance.body.data.attemptId,
+        checkoutToken: initBalance.body.data.action.checkoutToken,
+      });
+    expect(verifyBalance.status).toBe(200);
+
+    refreshed = await CustomOrder.findById(customOrder._id).lean();
+    expect(refreshed.paymentStatus).toBe(
+      CustomOrderPaymentStatus.PREPAID_CONFIRMED,
+    );
+    expect(refreshed.paidPaise).toBe(100_000);
+
+    // 4. Shipment now succeeds
+    const shipped = await request(app)
+      .post(
+        `/api/admin/customization/orders/${customOrder.orderNumber}/fulfillment`,
+      )
+      .set("Authorization", `Bearer ${admin.accessToken}`)
+      .send({
+        expectedVersion: refreshed.__v,
+        action: "RECORD_SHIPMENT",
+        courier: "Shiprocket",
+        awb: "AWB123",
+        trackingId: "TRK123",
+        shipmentId: "SHP123",
+      });
+    expect(shipped.status).toBe(200);
   });
 });

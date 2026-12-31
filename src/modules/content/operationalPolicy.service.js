@@ -3,6 +3,7 @@ import {
   ExchangePolicy,
   ExchangeReason,
 } from "../exchanges/exchangePolicy.model.js";
+import { publicCache } from "../../utils/publicCache.js";
 import {
   ORDER_PLACEMENT_SETTINGS_KEY,
   OrderPlacementSettings,
@@ -83,60 +84,66 @@ function validExchangePolicy(policy) {
 
 export const operationalPolicyService = {
   async getDelivery() {
-    const settings = await OrderPlacementSettings.findOne({
-      key: ORDER_PLACEMENT_SETTINGS_KEY,
-    }).lean();
+    return publicCache.getOrLoad("content:delivery-policy", 300_000, async () => {
+      const settings = await OrderPlacementSettings.findOne({
+        key: ORDER_PLACEMENT_SETTINGS_KEY,
+      }).lean();
 
-    if (!validDeliverySettings(settings)) {
+      if (!validDeliverySettings(settings)) {
+        return {
+          data: { state: "NOT_AVAILABLE" },
+          etag: '"operational-delivery-not-available"',
+        };
+      }
+
       return {
-        data: { state: "NOT_AVAILABLE" },
-        etag: '"operational-delivery-not-available"',
+        data: {
+          state: "AVAILABLE_CURRENT_POLICY",
+          version: settings.version,
+          deliveryScope: settings.deliveryScope || "STATES",
+          allowedStates:
+            settings.deliveryScope === "ALL_INDIA"
+              ? []
+              : (settings.allowedStates?.length
+                  ? settings.allowedStates
+                  : [settings.allowedState || "Karnataka"]),
+          allowedState: settings.allowedState || "Karnataka",
+          restrictedPincodes: settings.restrictedPincodes || [],
+          standardDeliveryChargePaise: settings.flatDeliveryPaise,
+          freeDeliveryThresholdPaise: settings.freeDeliveryThresholdPaise,
+          codSurchargePaise: settings.cod.surchargePaise,
+          pincodeSpecificPricing: settings.pincodeChargeOverrides.length > 0,
+        },
+        etag: `"operational-delivery-v${settings.version}"`,
       };
-    }
-
-    return {
-      data: {
-        state: "AVAILABLE_CURRENT_POLICY",
-        version: settings.version,
-        deliveryScope: settings.deliveryScope || "STATES",
-        allowedStates:
-          settings.deliveryScope === "ALL_INDIA"
-            ? []
-            : (settings.allowedStates?.length ? settings.allowedStates : [settings.allowedState || "Karnataka"]),
-        allowedState: settings.allowedState || "Karnataka",
-        restrictedPincodes: settings.restrictedPincodes || [],
-        standardDeliveryChargePaise: settings.flatDeliveryPaise,
-        freeDeliveryThresholdPaise: settings.freeDeliveryThresholdPaise,
-        codSurchargePaise: settings.cod.surchargePaise,
-        pincodeSpecificPricing: settings.pincodeChargeOverrides.length > 0,
-      },
-      etag: `"operational-delivery-v${settings.version}"`,
-    };
+    });
   },
 
   async getExchange() {
-    const policy = await ExchangePolicy.findOne({
-      key: EXCHANGE_POLICY_KEY,
-    }).lean();
+    return publicCache.getOrLoad("content:exchange-policy", 300_000, async () => {
+      const policy = await ExchangePolicy.findOne({
+        key: EXCHANGE_POLICY_KEY,
+      }).lean();
 
-    if (!validExchangePolicy(policy)) {
+      if (!validExchangePolicy(policy)) {
+        return {
+          data: { state: "NOT_AVAILABLE" },
+          etag: '"operational-exchange-not-available"',
+        };
+      }
+
       return {
-        data: { state: "NOT_AVAILABLE" },
-        etag: '"operational-exchange-not-available"',
+        data: {
+          state: "CURRENT_POLICY_NOT_HISTORICAL_ELIGIBILITY",
+          version: policy.version,
+          windowDays: policy.windowDays,
+          reasons: policy.reasons.map(({ label, minPhotos }) => ({
+            label,
+            minPhotos,
+          })),
+        },
+        etag: `"operational-exchange-v${policy.version}"`,
       };
-    }
-
-    return {
-      data: {
-        state: "CURRENT_POLICY_NOT_HISTORICAL_ELIGIBILITY",
-        version: policy.version,
-        windowDays: policy.windowDays,
-        reasons: policy.reasons.map(({ label, minPhotos }) => ({
-          label,
-          minPhotos,
-        })),
-      },
-      etag: `"operational-exchange-v${policy.version}"`,
-    };
+    });
   },
 };

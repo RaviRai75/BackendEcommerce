@@ -1,5 +1,9 @@
 import { AppError } from "../../utils/AppError.js";
 import { ErrorCode } from "../../utils/errorCodes.js";
+import {
+  invalidateCollectionCache,
+  publicCache,
+} from "../../utils/publicCache.js";
 import { mediaService } from "../../services/media/media.service.js";
 import {
   inSession,
@@ -78,21 +82,29 @@ async function publishedProductUses(collectionId, session) {
 
 export const collectionService = {
   async listPublic() {
-    const collections = await Collection.find({
-      status: CollectionStatus.PUBLISHED,
-    })
-      .sort({ featured: -1, sortOrder: 1, name: 1 })
-      .lean();
-    return collections.map(publicCollection);
+    return publicCache.getOrLoad("collections:list", 300_000, async () => {
+      const collections = await Collection.find({
+        status: CollectionStatus.PUBLISHED,
+      })
+        .sort({ featured: -1, sortOrder: 1, name: 1 })
+        .lean();
+      return collections.map(publicCollection);
+    });
   },
 
   async getPublicBySlug(slug) {
-    const collection = await Collection.findOne({
-      slug,
-      status: CollectionStatus.PUBLISHED,
-    }).lean();
-    if (!collection) throw AppError.notFound("Collection");
-    return publicCollection(collection);
+    return publicCache.getOrLoad(
+      `collections:slug:${String(slug).trim().toLowerCase()}`,
+      300_000,
+      async () => {
+        const collection = await Collection.findOne({
+          slug,
+          status: CollectionStatus.PUBLISHED,
+        }).lean();
+        if (!collection) throw AppError.notFound("Collection");
+        return publicCollection(collection);
+      },
+    );
   },
 
   async listAdmin({ page = 1, limit = 24, status, q } = {}) {
@@ -150,6 +162,7 @@ export const collectionService = {
       targetLabel: collection.name,
       req,
     });
+    invalidateCollectionCache();
     return adminCollection(collection);
   },
 
@@ -211,6 +224,7 @@ export const collectionService = {
         req,
       );
     }
+    invalidateCollectionCache();
     return adminCollection(collection);
   },
 
@@ -270,6 +284,7 @@ export const collectionService = {
         req,
       );
     }
+    invalidateCollectionCache();
     return adminCollection(collection);
   },
 };

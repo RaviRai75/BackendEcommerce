@@ -194,6 +194,28 @@ export const getOrder = asyncHandler(async (req, res) =>
     ),
   ),
 );
+export const cancelMyRequest = asyncHandler(async (req, res) =>
+  sendSuccess(
+    res,
+    await customizationService.cancelMyRequest(
+      req.user,
+      req.params.requestNumber,
+      req.body,
+      req.serviceContext,
+    ),
+  ),
+);
+export const cancelMyOrder = asyncHandler(async (req, res) =>
+  sendSuccess(
+    res,
+    await customizationService.cancelMyOrder(
+      req.user,
+      req.params.orderNumber,
+      req.body,
+      req.serviceContext,
+    ),
+  ),
+);
 export const getAdminOrder = asyncHandler(async (req, res) =>
   sendSuccess(
     res,

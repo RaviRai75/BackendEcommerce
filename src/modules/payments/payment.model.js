@@ -27,6 +27,11 @@ export const PaymentPayableType = Object.freeze({
   ORDER: "ORDER",
   CUSTOM_ORDER: "CUSTOM_ORDER",
 });
+export const CustomPaymentInstallment = Object.freeze({
+  FULL: "FULL",
+  ADVANCE: "ADVANCE",
+  BALANCE: "BALANCE",
+});
 
 const historySchema = new mongoose.Schema(
   {
@@ -50,6 +55,11 @@ const paymentSchema = createSchema(
     },
     order: { ...ref("Order"), immutable: true },
     customOrder: { ...ref("CustomOrder"), immutable: true },
+    installment: {
+      type: String,
+      enum: Object.values(CustomPaymentInstallment),
+      immutable: true,
+    },
     user: { ...ref("User", { required: true }), immutable: true },
     provider: {
       type: String,
@@ -133,7 +143,10 @@ paymentSchema.pre("validate", function validatePayableReference(next) {
 });
 
 paymentSchema.index({ order: 1 }, { unique: true, sparse: true });
-paymentSchema.index({ customOrder: 1 }, { unique: true, sparse: true });
+paymentSchema.index(
+  { customOrder: 1, installment: 1 },
+  { unique: true, sparse: true },
+);
 paymentSchema.index({ provider: 1, merchantReference: 1 }, { unique: true });
 paymentSchema.index({ provider: 1, refundReference: 1 }, { unique: true });
 paymentSchema.index({ user: 1, idempotencyKeyHash: 1 }, { unique: true });

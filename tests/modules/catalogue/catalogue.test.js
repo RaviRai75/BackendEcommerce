@@ -1525,4 +1525,276 @@ describe("catalogue administration boundary", () => {
       (await setStatus(admin, "collections", collection.id, "DRAFT")).status,
     ).toBe(422);
   });
+
+  it("supports age-specific prices, starting stock on new edit variants, and variant-priced cart quotes", async () => {
+    const admin = await adminAccount();
+    const { category, collection } = await publishedTaxonomy(admin);
+    const input = productInput(category, collection, {
+      slug: "age-priced-pattu-pavadai",
+      basePriceRupees: 1499,
+      compareAtPriceRupees: 1999,
+      variants: [
+        {
+          sku: `AGE-6M-${sequence}`,
+          size: "6 MONTHS",
+          colour: "magenta",
+          priceRupees: 999,
+          compareAtPriceRupees: 1299,
+          stock: 2,
+          lowStockThreshold: 1,
+        },
+        {
+          sku: `AGE-4Y-${sequence}`,
+          size: "4 YEARS",
+          colour: "magenta",
+          stock: 5,
+          lowStockThreshold: 1,
+        },
+      ],
+    });
+    const created = await createProduct(admin, input);
+    expect(created.status).toBe(201);
+    const productId = created.body.data.id;
+    expect((await setStatus(admin, "products", productId, "PUBLISHED")).status).toBe(200);
+
+    const fetched = await request(app)
+      .get(`/api/admin/products/${productId}`)
+      .set(bearer(admin.accessToken));
+    expect(fetched.status).toBe(200);
+    const existingSixM = fetched.body.data.variants.find((v) => v.size === "6 MONTHS");
+    const existingFourY = fetched.body.data.variants.find((v) => v.size === "4 YEARS");
+    expect(existingSixM.pricePaise).toBe(99900);
+    expect(existingFourY.pricePaise).toBeNull();
+    expect(existingFourY.effectivePricePaise).toBe(149900);
+
+    // Edit product: add a new 12 YEARS age with its own price and starting stock 3.
+    const updated = await request(app)
+      .patch(`/api/admin/products/${productId}`)
+      .set(bearer(admin.accessToken))
+      .send({
+        expectedRevision: fetched.body.data.revision,
+        variants: [
+          {
+            id: existingSixM.id,
+            sku: existingSixM.sku,
+            size: existingSixM.size,
+            colour: existingSixM.colour,
+            priceRupees: 999,
+            compareAtPriceRupees: 1299,
+            lowStockThreshold: 1,
+            status: "ACTIVE",
+          },
+          {
+            id: existingFourY.id,
+            sku: existingFourY.sku,
+            size: existingFourY.size,
+            colour: existingFourY.colour,
+            priceRupees: null,
+            compareAtPriceRupees: null,
+            lowStockThreshold: 1,
+            status: "ACTIVE",
+          },
+          {
+            sku: `AGE-12Y-${sequence}`,
+            size: "12 YEARS",
+            colour: "magenta",
+            priceRupees: 1999,
+            compareAtPriceRupees: null,
+            stock: 3,
+            lowStockThreshold: 1,
+          },
+        ],
+      });
+    expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+    const twelveY = updated.body.data.variants.find((v) => v.size === "12 YEARS");
+    expect(twelveY).toMatchObject({
+      size: "12 YEARS",
+      pricePaise: 199900,
+      stock: 3,
+    });
+
+    // Offline sale on 4 YEARS: decrement 5 -> 4 through ledgered stock adjustment.
+    const offlineSale = await request(app)
+      .post(`/api/admin/products/${productId}/variants/${existingFourY.id}/stock-adjustments`)
+      .set(bearer(admin.accessToken))
+      .set("Idempotency-Key", `offline-sale-${randomUUID()}`)
+      .send({
+        delta: -1,
+        expectedProductRevision: updated.body.data.revision,
+        expectedStock: 5,
+        reason: AdminInventoryReason.CORRECTION,
+        note: "Offline showroom sale",
+      });
+    expect(offlineSale.status).toBe(201);
+    expect(offlineSale.body.data.afterStock).toBe(4);
+
+    // Public detail & cart quote reflect age-specific prices and updated stock.
+    const detail = await request(app).get(`/api/products/${input.slug}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.data).toMatchObject({
+      pricePaise: 99900,
+      minPricePaise: 99900,
+      maxPricePaise: 199900,
+    });
+    expect(detail.body.data.variants).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ size: "6 MONTHS", pricePaise: 99900, compareAtPricePaise: 129900, stock: 2 }),
+        expect.objectContaining({ size: "4 YEARS", pricePaise: 149900, compareAtPricePaise: 199900, stock: 4 }),
+        expect.objectContaining({ size: "12 YEARS", pricePaise: 199900, compareAtPricePaise: null, stock: 3 }),
+      ]),
+    );
+
+    const filteredUnder = await request(app)
+      .get("/api/products")
+      .query({ maxPrice: 1200 });
+    expect(filteredUnder.status).toBe(200);
+    expect(filteredUnder.body.data.map((item) => item.slug)).toContain(
+      input.slug,
+    );
+
+    const quote = await request(app)
+      .post("/api/cart/resolve")
+      .send({
+        items: [
+          { productId, variantId: existingSixM.id, quantity: 1 },
+          { productId, variantId: twelveY.id, quantity: 1 },
+        ],
+      });
+    expect(quote.status, JSON.stringify(quote.body)).toBe(200);
+    expect(quote.body.data.merchandiseSubtotalPaise).toBe(99900 + 199900);
+
+    // Override ALL variants above ₹1,200 even while basePriceRupees stays ₹999:
+    // customer filtering maxPrice=1200 must NOT falsely see the dress.
+    const allOverridden = await request(app)
+      .patch(`/api/admin/products/${productId}`)
+      .set(bearer(admin.accessToken))
+      .send({
+        expectedRevision: updated.body.data.revision + 1,
+        basePriceRupees: 999,
+        compareAtPriceRupees: null,
+        variants: [
+          {
+            id: existingSixM.id,
+            sku: existingSixM.sku,
+            size: existingSixM.size,
+            colour: existingSixM.colour,
+            priceRupees: 1499,
+            compareAtPriceRupees: null,
+            lowStockThreshold: 1,
+            status: "ACTIVE",
+          },
+          {
+            id: existingFourY.id,
+            sku: existingFourY.sku,
+            size: existingFourY.size,
+            colour: existingFourY.colour,
+            priceRupees: 1599,
+            compareAtPriceRupees: null,
+            lowStockThreshold: 1,
+            status: "ACTIVE",
+          },
+          {
+            id: twelveY.id,
+            sku: twelveY.sku,
+            size: twelveY.size,
+            colour: twelveY.colour,
+            priceRupees: 1999,
+            compareAtPriceRupees: null,
+            lowStockThreshold: 1,
+            status: "ACTIVE",
+          },
+        ],
+      });
+    expect(allOverridden.status, JSON.stringify(allOverridden.body)).toBe(200);
+    const hiddenUnder = await request(app)
+      .get("/api/products")
+      .query({ maxPrice: 1200 });
+    expect(hiddenUnder.body.data.map((item) => item.slug)).not.toContain(
+      input.slug,
+    );
+    const shownAbove = await request(app)
+      .get("/api/products")
+      .query({ minPrice: 1900 });
+    expect(shownAbove.body.data.map((item) => item.slug)).toContain(input.slug);
+  });
+
+  it("excludes RETIRED variant sizes and colours from public product facets", async () => {
+    const admin = await adminAccount();
+    const { category, collection } = await publishedTaxonomy(admin);
+    const input = productInput(category, collection, {
+      name: "Facet Variant Status Gown",
+      slug: `facet-status-gown-${Date.now()}`,
+      basePriceRupees: 1500,
+      variants: [
+        {
+          sku: `FACET-ACT-${Date.now()}`,
+          size: "ACTIVE FACET",
+          colour: "active-facet-gold",
+          stock: 2,
+          lowStockThreshold: 1,
+        },
+        {
+          sku: `FACET-RET-${Date.now()}`,
+          size: "RETIRED FACET",
+          colour: "retired-facet-plum",
+          stock: 1,
+          lowStockThreshold: 1,
+        },
+      ],
+    });
+
+    const created = await createProduct(admin, input);
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const productId = created.body.data.id;
+    expect(
+      (await setStatus(admin, "products", productId, "PUBLISHED")).status,
+    ).toBe(200);
+
+    const fetched = await request(app)
+      .get(`/api/admin/products/${productId}`)
+      .set(bearer(admin.accessToken));
+    expect(fetched.status).toBe(200);
+    const activeVariant = fetched.body.data.variants.find(
+      (v) => v.size === "ACTIVE FACET",
+    );
+    const retiredVariant = fetched.body.data.variants.find(
+      (v) => v.size === "RETIRED FACET",
+    );
+
+    const retiredPatch = await request(app)
+      .patch(`/api/admin/products/${productId}`)
+      .set(bearer(admin.accessToken))
+      .send({
+        expectedRevision: fetched.body.data.revision,
+        basePriceRupees: 1500,
+        variants: [
+          {
+            id: activeVariant.id,
+            sku: activeVariant.sku,
+            size: activeVariant.size,
+            colour: activeVariant.colour,
+            lowStockThreshold: 1,
+            status: "ACTIVE",
+          },
+          {
+            id: retiredVariant.id,
+            sku: retiredVariant.sku,
+            size: retiredVariant.size,
+            colour: retiredVariant.colour,
+            lowStockThreshold: 1,
+            status: "RETIRED",
+          },
+        ],
+      });
+    expect(retiredPatch.status, JSON.stringify(retiredPatch.body)).toBe(200);
+
+    const facetsRes = await request(app).get("/api/products/facets");
+    expect(facetsRes.status).toBe(200);
+    const sizeValues = facetsRes.body.data.sizes.map((entry) => entry.value);
+    const colourValues = facetsRes.body.data.colours.map((entry) => entry.value);
+    expect(sizeValues).toContain("ACTIVE FACET");
+    expect(colourValues).toContain("active-facet-gold");
+    expect(sizeValues).not.toContain("RETIRED FACET");
+    expect(colourValues).not.toContain("retired-facet-plum");
+  });
 });

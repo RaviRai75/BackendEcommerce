@@ -7,6 +7,7 @@ import { supportsTransactions } from "../../config/database.js";
 import { mediaService } from "../../services/media/media.service.js";
 import { AppError } from "../../utils/AppError.js";
 import { ErrorCode } from "../../utils/errorCodes.js";
+import { invalidateCatalogueCache } from "../../utils/publicCache.js";
 import { notificationService } from "../notifications/notification.service.js";
 import {
   NotificationTargetKind,
@@ -628,6 +629,9 @@ export const exchangeAdminService = {
         },
         () => actionWasCommitted({ actor, exchangeNumber, input, requestId }),
       );
+      if (input.action === ExchangeAction.SHIP_REPLACEMENT) {
+        invalidateCatalogueCache();
+      }
     } catch (error) {
       if (transactionSupportError(error)) {
         throw transactionUnavailable({ cause: error });

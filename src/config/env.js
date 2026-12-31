@@ -104,7 +104,8 @@ const envSchema = z
     JWT_REFRESH_SECRET: secret,
     ACCESS_TOKEN_TTL_MINUTES: positiveInt(15),
     ADMIN_ACCESS_TOKEN_TTL_MINUTES: positiveInt(10),
-    REFRESH_TOKEN_TTL_DAYS: positiveInt(7),
+    REFRESH_TOKEN_TTL_DAYS: positiveInt(90),
+    ADMIN_REFRESH_TOKEN_TTL_DAYS: positiveInt(7),
     PASSWORD_RESET_TTL_MINUTES: positiveInt(30),
 
     // --- Client / CORS ------------------------------------------------------

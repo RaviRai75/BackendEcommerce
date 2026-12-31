@@ -1,5 +1,9 @@
 import { AppError } from "../../utils/AppError.js";
 import { ErrorCode } from "../../utils/errorCodes.js";
+import {
+  invalidateSettingsCache,
+  publicCache,
+} from "../../utils/publicCache.js";
 import { withCatalogueWrite, inSession } from "../catalogue/catalogueWrite.js";
 import { MediaPurpose } from "../media/mediaAsset.model.js";
 import { auditService } from "../system/audit.service.js";
@@ -276,10 +280,12 @@ function mergedLoyaltyProgram(current, patch) {
 
 export const settingsService = {
   async getPublic() {
-    const settings = await SiteSettings.findOne({
-      key: SETTINGS_SINGLETON_KEY,
-    }).lean();
-    return publicSettings(settings);
+    return publicCache.getOrLoad("settings:public", 300_000, async () => {
+      const settings = await SiteSettings.findOne({
+        key: SETTINGS_SINGLETON_KEY,
+      }).lean();
+      return publicSettings(settings);
+    });
   },
 
   async getAdmin() {
@@ -458,6 +464,7 @@ export const settingsService = {
       await mediaService.deleteUnreferencedAssets(detachedAssetIds, actor, req);
     }
 
+    invalidateSettingsCache();
     return adminSettings(settings);
   },
 };

@@ -76,7 +76,8 @@ describe("parseEnv", () => {
     expect(parsed.PORT).toBe(5000);
     expect(parsed.API_PREFIX).toBe("/api");
     expect(parsed.ACCESS_TOKEN_TTL_MINUTES).toBe(15);
-    expect(parsed.REFRESH_TOKEN_TTL_DAYS).toBe(7);
+    expect(parsed.REFRESH_TOKEN_TTL_DAYS).toBe(90);
+    expect(parsed.ADMIN_REFRESH_TOKEN_TTL_DAYS).toBe(7);
     expect(parsed.CORS_ALLOWED_ORIGINS).toEqual(["http://localhost:5173"]);
     expect(parsed.SHIPPING_ALLOWED_STATES).toEqual(["Karnataka"]);
     expect(Object.isFrozen(parsed.SHIPPING_ALLOWED_STATES)).toBe(true);

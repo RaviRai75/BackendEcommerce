@@ -6,6 +6,7 @@ import { AppError } from "../../utils/AppError.js";
 import { ErrorCode } from "../../utils/errorCodes.js";
 import {
   CustomOrder,
+  CustomOrderPaymentPlan,
   CustomOrderPaymentStatus,
   CustomProductionStatus,
   CustomFulfillmentStatus,
@@ -34,6 +35,7 @@ import {
   NotificationType,
 } from "../../modules/notifications/notification.model.js";
 import {
+  CustomPaymentInstallment,
   Payment,
   PaymentAttemptStatus,
   PaymentCurrency,
@@ -250,15 +252,49 @@ function assertInitiatableOrder(order) {
     throw new AppError(ErrorCode.INVALID_STATUS_TRANSITION);
 }
 
+function nextCustomInstallment(order) {
+  if (order.paymentStatus === CustomOrderPaymentStatus.ADVANCE_PAID) {
+    const remaining = Math.max(
+      0,
+      order.balancePaise > 0
+        ? order.balancePaise
+        : (order.quote?.finalPaise ?? 0) - (order.paidPaise ?? 0),
+    );
+    return {
+      installment: CustomPaymentInstallment.BALANCE,
+      amountPaise: remaining,
+    };
+  }
+  const isSplit = order.paymentPlan === CustomOrderPaymentPlan.SPLIT_50_50;
+  const amountPaise =
+    order.advancePaise > 0 ? order.advancePaise : (order.quote?.finalPaise ?? 0);
+  return {
+    installment: isSplit
+      ? CustomPaymentInstallment.ADVANCE
+      : CustomPaymentInstallment.FULL,
+    amountPaise,
+  };
+}
+
 function isInitiatableCustomOrder(order) {
-  return Boolean(
-    order &&
-    order.paymentMethod === "PREPAID" &&
+  if (
+    !order ||
+    order.paymentMethod !== "PREPAID" ||
+    order.fulfillmentStatus !== CustomFulfillmentStatus.UNFULFILLED ||
+    order.completionStatus !== CustomCompletionStatus.OPEN
+  ) {
+    return false;
+  }
+  if (
     order.paymentStatus === CustomOrderPaymentStatus.PREPAID_PENDING &&
-    order.productionStatus === CustomProductionStatus.NOT_STARTED &&
-    order.fulfillmentStatus === CustomFulfillmentStatus.UNFULFILLED &&
-    order.completionStatus === CustomCompletionStatus.OPEN,
-  );
+    order.productionStatus === CustomProductionStatus.NOT_STARTED
+  ) {
+    return true;
+  }
+  if (order.paymentStatus === CustomOrderPaymentStatus.ADVANCE_PAID) {
+    return nextCustomInstallment(order).amountPaise > 0;
+  }
+  return false;
 }
 
 function assertInitiatableCustomOrder(order) {
@@ -290,15 +326,11 @@ async function customInitiationResponse(
     };
 
   const resumed = await refreshExpiredAttempt(payment);
-  const stillInitiatable = await CustomOrder.exists({
+  const currentOrder = await CustomOrder.findOne({
     _id: order._id,
     owner: userId,
-    paymentMethod: "PREPAID",
-    paymentStatus: CustomOrderPaymentStatus.PREPAID_PENDING,
-    productionStatus: CustomProductionStatus.NOT_STARTED,
-    fulfillmentStatus: CustomFulfillmentStatus.UNFULFILLED,
-    completionStatus: CustomCompletionStatus.OPEN,
   });
+  const stillInitiatable = isInitiatableCustomOrder(currentOrder);
   const actionable =
     Boolean(stillInitiatable) &&
     [PaymentAttemptStatus.PENDING, PaymentAttemptStatus.FAILED].includes(
@@ -451,11 +483,13 @@ async function publishCustomPaymentConfirmedNotifications(
   order,
   request,
   occurredAt,
+  installment,
   session,
 ) {
+  const installmentSuffix = installment ? `:${installment}` : "";
   await notificationService.publish(
     {
-      eventKey: `custom:${request._id}:payment:${NotificationType.CUSTOM_REQUEST_PAYMENT_CONFIRMED}`,
+      eventKey: `custom:${request._id}:payment:${NotificationType.CUSTOM_REQUEST_PAYMENT_CONFIRMED}${installmentSuffix}`,
       type: NotificationType.CUSTOM_REQUEST_PAYMENT_CONFIRMED,
       occurredAt,
       payload: {},
@@ -473,7 +507,7 @@ async function publishCustomPaymentConfirmedNotifications(
   );
   await notificationService.publish(
     {
-      eventKey: `custom:${request._id}:payment:${NotificationType.ADMIN_CUSTOM_PAYMENT_CONFIRMED}`,
+      eventKey: `custom:${request._id}:payment:${NotificationType.ADMIN_CUSTOM_PAYMENT_CONFIRMED}${installmentSuffix}`,
       type: NotificationType.ADMIN_CUSTOM_PAYMENT_CONFIRMED,
       occurredAt,
       payload: {},
@@ -606,20 +640,37 @@ async function applyProviderEvent(paymentId, result, { actor, req } = {}) {
             const now = new Date();
             if (custom) {
               assertInitiatableCustomOrder(order);
+              const isAdvanceOnly =
+                payment.installment === CustomPaymentInstallment.ADVANCE &&
+                (order.paidPaise ?? 0) + payment.amountPaise <
+                  order.quote.finalPaise;
+              const nextOrderPaymentStatus = isAdvanceOnly
+                ? CustomOrderPaymentStatus.ADVANCE_PAID
+                : CustomOrderPaymentStatus.PREPAID_CONFIRMED;
+
               payment.status = PaymentAttemptStatus.CONFIRMED;
               payment.providerPaymentId = result.providerPaymentId;
               payment.confirmedAt = now;
               payment.failedAt = undefined;
               payment.history.push({
                 status: PaymentAttemptStatus.CONFIRMED,
-                reason: "Provider payment verified",
+                reason: isAdvanceOnly
+                  ? "Advance (50%) payment verified"
+                  : "Provider payment verified",
                 at: now,
               });
-              order.paymentStatus = CustomOrderPaymentStatus.PREPAID_CONFIRMED;
-              order.paidAt = now;
+              order.paymentStatus = nextOrderPaymentStatus;
+              order.paidPaise = isAdvanceOnly
+                ? payment.amountPaise
+                : order.quote.finalPaise;
+              if (isAdvanceOnly) {
+                order.advancePaidAt = now;
+              } else {
+                order.paidAt = now;
+              }
               order.history.push({
                 axis: "PAYMENT",
-                status: CustomOrderPaymentStatus.PREPAID_CONFIRMED,
+                status: nextOrderPaymentStatus,
                 action: CustomRequestAction.PAYMENT_CONFIRMED,
                 at: now,
                 requestId: `payment:${result.eventId}`,
@@ -631,17 +682,19 @@ async function applyProviderEvent(paymentId, result, { actor, req } = {}) {
                 order.request,
               ).session(session);
               if (!request) throw verificationFailed();
-              request.status = CustomRequestStatus.PAYMENT_COMPLETED;
-              request.history.push({
-                action: CustomRequestAction.PAYMENT_CONFIRMED,
-                status: CustomRequestStatus.PAYMENT_COMPLETED,
-                at: now,
-                actor: order.owner,
-                requestId: `payment:${result.eventId}`,
-                version: request.__v + 1,
-              });
-              request.increment();
-              await request.save({ session });
+              if (request.status === CustomRequestStatus.PAYMENT_PENDING) {
+                request.status = CustomRequestStatus.PAYMENT_COMPLETED;
+                request.history.push({
+                  action: CustomRequestAction.PAYMENT_CONFIRMED,
+                  status: CustomRequestStatus.PAYMENT_COMPLETED,
+                  at: now,
+                  actor: order.owner,
+                  requestId: `payment:${result.eventId}`,
+                  version: request.__v + 1,
+                });
+                request.increment();
+                await request.save({ session });
+              }
             } else {
               if (
                 order.paymentMethod !== OrderPaymentMethod.PREPAID ||
@@ -728,7 +781,8 @@ async function applyProviderEvent(paymentId, result, { actor, req } = {}) {
             await publishCustomPaymentConfirmedNotifications(
               order,
               request,
-              order.paidAt,
+              order.paidAt ?? order.advancePaidAt ?? payment.confirmedAt,
+              payment.installment,
               session,
             );
           } else {
@@ -968,10 +1022,29 @@ async function initiateCustom(actor, orderNumber, rawIdempotencyKey) {
   await requireTransactions();
   const userId = actor._id;
   const keyHash = sha256(rawIdempotencyKey);
+
+  const keyed = await Payment.findOne({
+    user: userId,
+    idempotencyKeyHash: keyHash,
+  });
+  if (keyed) {
+    return customInitiationResponse(keyed, {
+      userId,
+      orderNumber,
+      fingerprint: keyed.requestFingerprint,
+      adapter,
+      replayed: true,
+    });
+  }
+
+  const customOrder = await CustomOrder.findOne({ orderNumber, owner: userId });
+  assertInitiatableCustomOrder(customOrder);
+  const { installment, amountPaise } = nextCustomInstallment(customOrder);
   const fingerprintValue = sha256(
     canonicalJson({
       payableType: PaymentPayableType.CUSTOM_ORDER,
       orderNumber,
+      installment,
     }),
   );
   const responseFor = (payment, replayed) =>
@@ -983,17 +1056,10 @@ async function initiateCustom(actor, orderNumber, rawIdempotencyKey) {
       replayed,
     });
 
-  const keyed = await Payment.findOne({
-    user: userId,
-    idempotencyKeyHash: keyHash,
-  });
-  if (keyed) return responseFor(keyed, true);
-
-  const customOrder = await CustomOrder.findOne({ orderNumber, owner: userId });
-  assertInitiatableCustomOrder(customOrder);
   const existing = await Payment.findOne({
     customOrder: customOrder._id,
     user: userId,
+    installment,
   });
   if (existing) return responseFor(existing, true);
 
@@ -1006,26 +1072,33 @@ async function initiateCustom(actor, orderNumber, rawIdempotencyKey) {
           owner: userId,
         }).session(session);
         assertInitiatableCustomOrder(order);
+        const step = nextCustomInstallment(order);
         const now = new Date();
         const [payment] = await Payment.create(
           [
             {
               payableType: PaymentPayableType.CUSTOM_ORDER,
               customOrder: order._id,
+              installment: step.installment,
               user: userId,
               provider: adapter.provider,
               merchantReference: `PAY_${crypto.randomBytes(18).toString("base64url")}`,
               refundReference: `RFN_${crypto.randomBytes(18).toString("base64url")}`,
               idempotencyKeyHash: keyHash,
               requestFingerprint: fingerprintValue,
-              amountPaise: order.quote.finalPaise,
+              amountPaise: step.amountPaise,
               currency: PaymentCurrency.INR,
               status: PaymentAttemptStatus.PENDING,
               expiresAt: attemptExpiry(),
               history: [
                 {
                   status: PaymentAttemptStatus.PENDING,
-                  reason: "Custom-order payment initiated",
+                  reason:
+                    step.installment === CustomPaymentInstallment.ADVANCE
+                      ? "Custom-order advance (50%) payment initiated"
+                      : step.installment === CustomPaymentInstallment.BALANCE
+                        ? "Custom-order balance (50%) payment initiated"
+                        : "Custom-order payment initiated",
                   at: now,
                 },
               ],
@@ -1041,11 +1114,12 @@ async function initiateCustom(actor, orderNumber, rawIdempotencyKey) {
             await Payment.exists({
               payableType: PaymentPayableType.CUSTOM_ORDER,
               customOrder: customOrder._id,
+              installment,
               user: userId,
               provider: adapter.provider,
               idempotencyKeyHash: keyHash,
               requestFingerprint: fingerprintValue,
-              amountPaise: customOrder.quote.finalPaise,
+              amountPaise,
               currency: PaymentCurrency.INR,
             })
               .read("primary")
@@ -1057,7 +1131,7 @@ async function initiateCustom(actor, orderNumber, rawIdempotencyKey) {
     if (error?.code === 11000) {
       const replay = await Payment.findOne({
         $or: [
-          { customOrder: customOrder._id, user: userId },
+          { customOrder: customOrder._id, user: userId, installment },
           { user: userId, idempotencyKeyHash: keyHash },
         ],
       });

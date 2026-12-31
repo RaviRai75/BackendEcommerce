@@ -1,4 +1,5 @@
 import { asyncHandler } from "../../utils/asyncHandler.js";
+import { sendPublicCached } from "../../utils/publicCache.js";
 import {
   sendCreated,
   sendNoContent,
@@ -7,8 +8,10 @@ import {
 import { workGalleryService } from "./workGallery.service.js";
 
 /** GET /gallery/photos — public, visible photos only */
-export const listPublic = asyncHandler(async (_req, res) => {
-  sendSuccess(res, await workGalleryService.list());
+export const listPublic = asyncHandler(async (req, res) => {
+  sendPublicCached(req, res, await workGalleryService.list(), {
+    cacheControl: "public, max-age=60, stale-while-revalidate=300",
+  });
 });
 
 /** GET /admin/gallery/photos — all photos including hidden */

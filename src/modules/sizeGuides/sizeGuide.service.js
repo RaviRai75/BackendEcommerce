@@ -2,6 +2,10 @@ import mongoose from "mongoose";
 import { supportsTransactions } from "../../config/database.js";
 import { AppError } from "../../utils/AppError.js";
 import { ErrorCode } from "../../utils/errorCodes.js";
+import {
+  invalidateSizeGuideCache,
+  publicCache,
+} from "../../utils/publicCache.js";
 import { auditService } from "../system/audit.service.js";
 import { AuditAction, AuditTargetType } from "../system/auditLog.model.js";
 import { SizeGuide, SizeGuideMode } from "./sizeGuide.model.js";
@@ -196,7 +200,7 @@ async function saveDraft(id, input, actor, req) {
 }
 
 async function publish(id, input, actor, req) {
-  return inRequiredTransaction(async (session) => {
+  const dto = await inRequiredTransaction(async (session) => {
     const current = await findAdminOrThrow(id, { session });
     if (!current.draft) throw draftRequired();
 
@@ -237,10 +241,12 @@ async function publish(id, input, actor, req) {
     );
     return adminGuideDto(guide);
   });
+  invalidateSizeGuideCache();
+  return dto;
 }
 
 async function unpublish(id, input, actor, req) {
-  return inRequiredTransaction(async (session) => {
+  const dto = await inRequiredTransaction(async (session) => {
     const current = await findAdminOrThrow(id, { session });
     if (!current.published) throw notPublished();
 
@@ -277,40 +283,54 @@ async function unpublish(id, input, actor, req) {
     );
     return adminGuideDto(guide);
   });
+  invalidateSizeGuideCache();
+  return dto;
 }
 
 export const sizeGuideService = {
   async listPublic({ page = 1, limit = 24 } = {}) {
-    const query = {
-      published: { $ne: null },
-      "published.showOnStandalone": true,
-    };
-    const [guides, total] = await Promise.all([
-      SizeGuide.find(query)
-        .sort({ publishedAt: -1, _id: -1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .lean(),
-      SizeGuide.countDocuments(query),
-    ]);
-    return {
-      guides: guides.map(publicGuideDto).filter(Boolean),
-      total,
-      page,
-      limit,
-    };
+    return publicCache.getOrLoad(
+      `size-guides:list:${page}:${limit}`,
+      300_000,
+      async () => {
+        const query = {
+          published: { $ne: null },
+          "published.showOnStandalone": true,
+        };
+        const [guides, total] = await Promise.all([
+          SizeGuide.find(query)
+            .sort({ publishedAt: -1, _id: -1 })
+            .skip((page - 1) * limit)
+            .limit(limit)
+            .lean(),
+          SizeGuide.countDocuments(query),
+        ]);
+        return {
+          guides: guides.map(publicGuideDto).filter(Boolean),
+          total,
+          page,
+          limit,
+        };
+      },
+    );
   },
 
   async getPublicBySlug(slug) {
-    const guide = await SizeGuide.findOne({
-      slug,
-      published: { $ne: null },
-      "published.showOnStandalone": true,
-    }).lean();
-    if (!guide) throw AppError.notFound("Size guide");
-    const dto = publicGuideDto(guide);
-    if (!dto) throw AppError.notFound("Size guide");
-    return dto;
+    return publicCache.getOrLoad(
+      `size-guides:slug:${String(slug).trim().toLowerCase()}`,
+      300_000,
+      async () => {
+        const guide = await SizeGuide.findOne({
+          slug,
+          published: { $ne: null },
+          "published.showOnStandalone": true,
+        }).lean();
+        if (!guide) throw AppError.notFound("Size guide");
+        const dto = publicGuideDto(guide);
+        if (!dto) throw AppError.notFound("Size guide");
+        return dto;
+      },
+    );
   },
 
   async listAdmin({ page = 1, limit = 24, state, q } = {}) {
@@ -360,11 +380,17 @@ export const sizeGuideService = {
   async getPublishedById(id) {
     const normalizedId = idOf(id);
     if (!normalizedId || !mongoose.isValidObjectId(normalizedId)) return null;
-    const guide = await SizeGuide.findOne({
-      _id: normalizedId,
-      published: { $ne: null },
-    }).lean();
-    return guide ? publicGuideDto(guide) : null;
+    return publicCache.getOrLoad(
+      `size-guides:id:${normalizedId.toString()}`,
+      300_000,
+      async () => {
+        const guide = await SizeGuide.findOne({
+          _id: normalizedId,
+          published: { $ne: null },
+        }).lean();
+        return guide ? publicGuideDto(guide) : null;
+      },
+    );
   },
 
   async resolveForProduct(product) {

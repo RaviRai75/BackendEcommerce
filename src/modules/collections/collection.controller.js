@@ -1,4 +1,5 @@
 import { asyncHandler } from "../../utils/asyncHandler.js";
+import { sendPublicCached } from "../../utils/publicCache.js";
 import {
   sendCreated,
   sendPaginated,
@@ -6,12 +7,16 @@ import {
 } from "../../utils/response.js";
 import { collectionService } from "./collection.service.js";
 
-export const listCollections = asyncHandler(async (_req, res) => {
-  sendSuccess(res, await collectionService.listPublic());
+export const listCollections = asyncHandler(async (req, res) => {
+  sendPublicCached(req, res, await collectionService.listPublic(), {
+    cacheControl: "public, max-age=60, stale-while-revalidate=300",
+  });
 });
 
 export const getCollection = asyncHandler(async (req, res) => {
-  sendSuccess(res, await collectionService.getPublicBySlug(req.params.slug));
+  sendPublicCached(req, res, await collectionService.getPublicBySlug(req.params.slug), {
+    cacheControl: "public, max-age=60, stale-while-revalidate=300",
+  });
 });
 
 export const listAdminCollections = asyncHandler(async (req, res) => {

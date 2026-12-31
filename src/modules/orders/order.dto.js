@@ -38,6 +38,9 @@ export function receiptPricing(pricing) {
     couponDiscountPaise: pricing.couponDiscountPaise,
     deliveryChargePaise: pricing.deliveryChargePaise,
     codSurchargePaise: pricing.codSurchargePaise,
+    ...(pricing.prepaidSurchargePaise > 0
+      ? { prepaidSurchargePaise: pricing.prepaidSurchargePaise }
+      : {}),
     finalTotalPaise: pricing.finalTotalPaise,
   };
 }
@@ -51,6 +54,9 @@ function detailPricing(pricing) {
     merchandiseAfterCouponPaise: pricing.merchandiseAfterCouponPaise,
     deliveryChargePaise: pricing.deliveryChargePaise,
     codSurchargePaise: pricing.codSurchargePaise,
+    ...(pricing.prepaidSurchargePaise > 0
+      ? { prepaidSurchargePaise: pricing.prepaidSurchargePaise }
+      : {}),
     finalTotalPaise: pricing.finalTotalPaise,
   };
 }
@@ -63,16 +69,21 @@ function lifecycle(value) {
   };
 }
 
-function itemPreview(item) {
+function itemPreview(item, productMediaMap = null) {
+  const media = productMediaMap?.get?.(String(item.productId ?? "")) ?? null;
   return {
     productName: item.productName,
     size: item.size,
     colour: item.colour,
     quantity: item.quantity,
+    productSlug: media?.slug ?? null,
+    thumbnailUrl: media?.thumbnailUrl ?? null,
+    imageAlt: media?.altText ?? item.productName,
   };
 }
 
-function orderItem(item) {
+function orderItem(item, productMediaMap = null) {
+  const media = productMediaMap?.get?.(String(item.productId ?? "")) ?? null;
   return {
     productName: item.productName,
     sku: item.sku,
@@ -84,6 +95,9 @@ function orderItem(item) {
     lineMerchandiseSubtotalPaise: item.lineMerchandiseSubtotalPaise,
     lineCompareAtSubtotalPaise: item.lineCompareAtSubtotalPaise,
     lineProductDiscountPaise: item.lineProductDiscountPaise,
+    productSlug: media?.slug ?? null,
+    thumbnailUrl: media?.thumbnailUrl ?? null,
+    imageAlt: media?.altText ?? item.productName,
   };
 }
 
@@ -102,7 +116,7 @@ function shippingAddress(address) {
   };
 }
 
-export function customerOrderListItem(order) {
+export function customerOrderListItem(order, productMediaMap = null) {
   const value = valueOf(order);
   return {
     orderNumber: value.orderNumber,
@@ -113,7 +127,9 @@ export function customerOrderListItem(order) {
     paymentMethod: value.paymentMethod,
     itemCount: value.itemCount,
     lineCount: value.items.length,
-    itemPreviews: value.items.slice(0, 2).map(itemPreview),
+    itemPreviews: value.items
+      .slice(0, 2)
+      .map((item) => itemPreview(item, productMediaMap)),
     pricing: { finalTotalPaise: value.pricing.finalTotalPaise },
   };
 }
@@ -177,7 +193,12 @@ function invoiceCapability(invoice) {
   return { available: Boolean(invoice) };
 }
 
-export function customerOrderDetail(order, shipment = null, invoice = null) {
+export function customerOrderDetail(
+  order,
+  shipment = null,
+  invoice = null,
+  productMediaMap = null,
+) {
   const value = valueOf(order);
   return {
     orderNumber: value.orderNumber,
@@ -192,7 +213,7 @@ export function customerOrderDetail(order, shipment = null, invoice = null) {
     },
     itemCount: value.itemCount,
     lineCount: value.items.length,
-    items: value.items.map(orderItem),
+    items: value.items.map((item) => orderItem(item, productMediaMap)),
     shippingAddress: shippingAddress(value.shippingAddress),
     pricing: detailPricing(value.pricing),
     coupon: value.coupon
@@ -371,6 +392,7 @@ export function adminOrderDetail(
   shipment = null,
   exchanges = [],
   invoice = null,
+  productMediaMap = null,
 ) {
   const value = valueOf(order);
   return {
@@ -387,7 +409,7 @@ export function adminOrderDetail(
     },
     itemCount: value.itemCount,
     lineCount: value.items.length,
-    items: value.items.map(orderItem),
+    items: value.items.map((item) => orderItem(item, productMediaMap)),
     shippingAddress: shippingAddress(value.shippingAddress),
     pricing: detailPricing(value.pricing),
     coupon: value.coupon

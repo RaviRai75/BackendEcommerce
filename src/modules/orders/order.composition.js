@@ -13,6 +13,7 @@ import {
   ProductStatus,
   ProductVariantStatus,
 } from "../products/product.model.js";
+import { resolveVariantPrice } from "../products/product.service.js";
 import { Pincode } from "../shipping/pincode.model.js";
 import { pincodeService } from "../shipping/pincode.service.js";
 import { CouponCustomerUsage } from "./couponCustomerUsage.model.js";
@@ -111,8 +112,10 @@ async function authoritativeCart(lines, session) {
     if (!variant) throw new AppError(ErrorCode.SIZE_UNAVAILABLE);
     if (variant.stock < line.quantity)
       throw new AppError(ErrorCode.STOCK_CHANGED);
-    const unitPricePaise = product.basePricePaise;
-    const compareAtUnitPricePaise = product.compareAtPricePaise ?? null;
+    const {
+      pricePaise: unitPricePaise,
+      compareAtPricePaise: compareAtUnitPricePaise,
+    } = resolveVariantPrice(product, variant);
     const effectiveCompareAt = compareAtUnitPricePaise ?? unitPricePaise;
     return {
       productId: product._id,
@@ -292,6 +295,8 @@ export function pricingForPaymentMethod(composition, paymentMethod) {
     deliveryChargePaise = 0;
   const codSurchargePaise =
     paymentMethod === OrderPaymentMethod.COD ? method.surchargePaise : 0;
+  const prepaidSurchargePaise =
+    paymentMethod === OrderPaymentMethod.PREPAID ? method.surchargePaise : 0;
   return {
     merchandiseSubtotalPaise: cartPricing.merchandiseSubtotalPaise,
     compareAtSubtotalPaise: cartPricing.compareAtSubtotalPaise,
@@ -301,10 +306,12 @@ export function pricingForPaymentMethod(composition, paymentMethod) {
       cartPricing.merchandiseSubtotalPaise - couponDiscountPaise,
     deliveryChargePaise,
     codSurchargePaise,
+    ...(prepaidSurchargePaise > 0 ? { prepaidSurchargePaise } : {}),
     finalTotalPaise:
       cartPricing.merchandiseSubtotalPaise -
       couponDiscountPaise +
       deliveryChargePaise +
-      codSurchargePaise,
+      codSurchargePaise +
+      prepaidSurchargePaise,
   };
 }

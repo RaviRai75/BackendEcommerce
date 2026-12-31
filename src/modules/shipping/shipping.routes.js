@@ -9,7 +9,12 @@ import {
   searchPincodes,
   updateShippingSettings,
 } from "./shipping.controller.js";
-import { serviceabilityQuerySchema } from "./shipping.validator.js";
+import {
+  addPincodeSchema,
+  searchPincodesQuerySchema,
+  serviceabilityQuerySchema,
+  updateShippingSettingsSchema,
+} from "./shipping.validator.js";
 
 export const shippingRoutes = Router();
 
@@ -33,6 +38,7 @@ shippingRoutes.patch(
   "/admin/shipping/settings",
   requireAuth,
   requireAdmin,
+  validate({ body: updateShippingSettingsSchema }),
   updateShippingSettings,
 );
 
@@ -40,6 +46,7 @@ shippingRoutes.post(
   "/admin/shipping/pincodes",
   requireAuth,
   requireAdmin,
+  validate({ body: addPincodeSchema }),
   addPincode,
 );
 
@@ -47,5 +54,6 @@ shippingRoutes.get(
   "/admin/shipping/pincodes",
   requireAuth,
   requireAdmin,
+  validate({ query: searchPincodesQuerySchema }),
   searchPincodes,
 );

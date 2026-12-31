@@ -67,6 +67,9 @@ function copyPricing(pricing) {
     merchandiseAfterCouponPaise: pricing.merchandiseAfterCouponPaise,
     deliveryChargePaise: pricing.deliveryChargePaise,
     codSurchargePaise: pricing.codSurchargePaise,
+    ...(pricing.prepaidSurchargePaise > 0
+      ? { prepaidSurchargePaise: pricing.prepaidSurchargePaise }
+      : {}),
     finalTotalPaise: pricing.finalTotalPaise,
   };
 }

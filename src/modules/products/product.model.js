@@ -37,6 +37,8 @@ const variantSchema = new mongoose.Schema(
     sku: shortText({ required: true, max: 64, uppercase: true }),
     size: shortText({ required: true, max: 30, uppercase: true }),
     colour: shortText({ required: true, max: 60, lowercase: true }),
+    pricePaise: paise(),
+    compareAtPricePaise: paise(),
     stock: {
       type: Number,
       required: true,
@@ -233,6 +235,23 @@ productSchema.path("variants").validate(function uniqueVariantSelections(
   );
   return selections.length === new Set(selections).size;
 }, "Variant size/colour combinations must be unique within a product.");
+
+productSchema.path("variants").validate(function validVariantPrices(variants) {
+  return variants.every((variant) => {
+    if (
+      variant.compareAtPricePaise === null ||
+      variant.compareAtPricePaise === undefined
+    ) {
+      return true;
+    }
+    const effectivePrice = variant.pricePaise ?? this.basePricePaise;
+    return (
+      effectivePrice !== null &&
+      effectivePrice !== undefined &&
+      variant.compareAtPricePaise > effectivePrice
+    );
+  });
+}, "Variant compare-at price must be greater than its selling price.");
 
 productSchema
   .path("compareAtPricePaise")

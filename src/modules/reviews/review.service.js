@@ -4,6 +4,10 @@ import { supportsTransactions } from "../../config/database.js";
 import { mediaService } from "../../services/media/media.service.js";
 import { AppError } from "../../utils/AppError.js";
 import { ErrorCode } from "../../utils/errorCodes.js";
+import {
+  invalidateReviewCache,
+  publicCache,
+} from "../../utils/publicCache.js";
 import { withCatalogueWrite } from "../catalogue/catalogueWrite.js";
 import { Category, CategoryStatus } from "../categories/category.model.js";
 import {
@@ -383,47 +387,56 @@ export const reviewService = {
    * as on product pages.
    */
   async listFeatured(limit = 12) {
-    const rows = await Review.find({
-      status: ReviewStatus.APPROVED,
-      rating: { $gte: 4 },
-      comment: { $exists: true, $nin: [null, ""] },
-    })
-      .sort({ createdAt: -1, _id: -1 })
-      .limit(limit)
-      .lean();
-    return rows.map((review) => ({
-      ...publicReviewDto(review),
-      productName: review.purchase?.productName ?? null,
-    }));
+    return publicCache.getOrLoad(
+      `reviews:featured:${limit}`,
+      120_000,
+      async () => {
+        const rows = await Review.find({
+          status: ReviewStatus.APPROVED,
+          rating: { $gte: 4 },
+          comment: { $exists: true, $nin: [null, ""] },
+        })
+          .sort({ createdAt: -1, _id: -1 })
+          .limit(limit)
+          .lean();
+        return rows.map((review) => ({
+          ...publicReviewDto(review),
+          productName: review.purchase?.productName ?? null,
+        }));
+      },
+    );
   },
 
   async listPublicByProduct(slug, { page, limit, rating }) {
-    const product = await Product.findOne({
-      slug,
-      status: ProductStatus.PUBLISHED,
-      ...(await publicRelationConstraint()),
-    })
-      .select("_id")
-      .lean();
-    if (!product) throw AppError.notFound("Product");
-    const filter = { product: product._id, status: ReviewStatus.APPROVED };
-    if (rating) filter.rating = rating;
-    const [rows, total, summaries] = await Promise.all([
-      Review.find(filter)
-        .sort({ createdAt: -1, _id: -1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .lean(),
-      Review.countDocuments(filter),
-      reviewSummariesForProductIds([product._id]),
-    ]);
-    return {
-      reviews: rows.map(publicReviewDto),
-      page,
-      limit,
-      total,
-      summary: summaries.get(product._id.toString()) ?? emptyReviewSummary(),
-    };
+    const key = `reviews:product:${String(slug).trim().toLowerCase()}:${page}:${limit}:${rating ?? "all"}`;
+    return publicCache.getOrLoad(key, 60_000, async () => {
+      const product = await Product.findOne({
+        slug,
+        status: ProductStatus.PUBLISHED,
+        ...(await publicRelationConstraint()),
+      })
+        .select("_id")
+        .lean();
+      if (!product) throw AppError.notFound("Product");
+      const filter = { product: product._id, status: ReviewStatus.APPROVED };
+      if (rating) filter.rating = rating;
+      const [rows, total, summaries] = await Promise.all([
+        Review.find(filter)
+          .sort({ createdAt: -1, _id: -1 })
+          .skip((page - 1) * limit)
+          .limit(limit)
+          .lean(),
+        Review.countDocuments(filter),
+        reviewSummariesForProductIds([product._id]),
+      ]);
+      return {
+        reviews: rows.map(publicReviewDto),
+        page,
+        limit,
+        total,
+        summary: summaries.get(product._id.toString()) ?? emptyReviewSummary(),
+      };
+    });
   },
 
   async listAdmin({ page, limit, status, rating, q, productId }) {
@@ -504,6 +517,9 @@ export const reviewService = {
         return adminReviewDto(review);
       },
       { transactional: true },
-    );
+    ).then((result) => {
+      invalidateReviewCache();
+      return result;
+    });
   },
 };

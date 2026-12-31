@@ -23,6 +23,7 @@ import { CustomMessageVisibility } from "./customRequestMessage.model.js";
 import {
   CustomCompletionStatus,
   CustomFulfillmentStatus,
+  CustomOrderPaymentPlan,
   CustomOrderPaymentStatus,
   CustomProductionStatus,
 } from "./customOrder.model.js";
@@ -182,6 +183,14 @@ export const customAdminActionSchema = z.discriminatedUnion("action", [
     action: z.literal(CustomRequestAction.CANCEL),
     expectedVersion: version,
   }),
+  strictObject({
+    action: z.literal(CustomRequestAction.CLOSE_CHAT),
+    expectedVersion: version,
+  }),
+  strictObject({
+    action: z.literal(CustomRequestAction.REOPEN_CHAT),
+    expectedVersion: version,
+  }),
 ]);
 
 const paise = z.coerce.number().int().min(0).max(1_000_000_000);
@@ -211,6 +220,9 @@ export const acceptQuoteSchema = strictObject({
   expectedQuoteVersion: version,
   policyAcknowledgement: policy,
   shippingAddress: shippingAddressSchema,
+  paymentPlan: z
+    .enum(Object.values(CustomOrderPaymentPlan))
+    .default(CustomOrderPaymentPlan.FULL),
 });
 
 export const profileSchema = strictObject({

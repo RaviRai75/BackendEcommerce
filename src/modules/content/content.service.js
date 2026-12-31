@@ -3,6 +3,10 @@ import mongoose from "mongoose";
 import { supportsTransactions } from "../../config/database.js";
 import { AppError } from "../../utils/AppError.js";
 import { ErrorCode } from "../../utils/errorCodes.js";
+import {
+  invalidateContentCache,
+  publicCache,
+} from "../../utils/publicCache.js";
 import { auditService } from "../system/audit.service.js";
 import { AuditAction, AuditTargetType } from "../system/auditLog.model.js";
 import {
@@ -242,6 +246,9 @@ async function publishPage(definition, input, actor, req) {
       session,
     );
     return adminPageDto(page, definition);
+  }).then((result) => {
+    invalidateContentCache();
+    return result;
   });
 }
 
@@ -285,6 +292,9 @@ async function unpublishPage(definition, input, actor, req) {
       session,
     );
     return adminPageDto(page, definition);
+  }).then((result) => {
+    invalidateContentCache();
+    return result;
   });
 }
 
@@ -388,6 +398,9 @@ async function publishProfile(input, actor, req) {
       session,
     );
     return adminProfileDto(profile);
+  }).then((result) => {
+    invalidateContentCache();
+    return result;
   });
 }
 
@@ -432,6 +445,9 @@ async function unpublishProfile(input, actor, req) {
       session,
     );
     return adminProfileDto(profile);
+  }).then((result) => {
+    invalidateContentCache();
+    return result;
   });
 }
 
@@ -496,55 +512,67 @@ export const contentService = {
   },
 
   async getPublicPage(slug) {
-    const definition = CONTENT_PAGE_BY_SLUG.get(slug);
-    const page = await ContentPage.findOne({ key: definition.key }).lean();
-    if (!page?.published) {
-      return {
-        data: {
-          state: "NOT_PUBLISHED",
-          key: definition.key,
-          slug: definition.slug,
-        },
-        etag: `"content-page-${definition.slug}-not-published"`,
-      };
-    }
-    const evidence =
-      definition.key === ContentPageKey.CUSTOMIZATION_POLICY
-        ? await getPublishedEvidence(definition.key)
-        : null;
-    return {
-      data: {
-        state: "PUBLISHED",
-        key: definition.key,
-        slug: definition.slug,
-        content: page.published,
-        publishedRevision: page.publishedRevision,
-        ...(evidence ? { publishedHash: evidence.hash } : {}),
-        publishedAt: page.publishedAt,
+    return publicCache.getOrLoad(
+      `content:page:${String(slug).trim().toLowerCase()}`,
+      300_000,
+      async () => {
+        const definition = CONTENT_PAGE_BY_SLUG.get(slug);
+        const page = await ContentPage.findOne({ key: definition.key }).lean();
+        if (!page?.published) {
+          return {
+            data: {
+              state: "NOT_PUBLISHED",
+              key: definition.key,
+              slug: definition.slug,
+            },
+            etag: `"content-page-${definition.slug}-not-published"`,
+          };
+        }
+        const evidence =
+          definition.key === ContentPageKey.CUSTOMIZATION_POLICY
+            ? await getPublishedEvidence(definition.key)
+            : null;
+        return {
+          data: {
+            state: "PUBLISHED",
+            key: definition.key,
+            slug: definition.slug,
+            content: page.published,
+            publishedRevision: page.publishedRevision,
+            ...(evidence ? { publishedHash: evidence.hash } : {}),
+            publishedAt: page.publishedAt,
+          },
+          etag: `"content-page-${definition.slug}-p${page.publishedRevision}"`,
+        };
       },
-      etag: `"content-page-${definition.slug}-p${page.publishedRevision}"`,
-    };
+    );
   },
 
   async getPublicBusinessProfile() {
-    const profile = await BusinessProfile.findOne({
-      key: BUSINESS_PROFILE_KEY,
-    }).lean();
-    if (!profile?.published) {
-      return {
-        data: { state: "NOT_PUBLISHED" },
-        etag: '"business-profile-not-published"',
-      };
-    }
-    return {
-      data: {
-        state: "PUBLISHED",
-        profile: publicProfile(profile.published),
-        publishedRevision: profile.publishedRevision,
-        publishedAt: profile.publishedAt,
+    return publicCache.getOrLoad(
+      "content:business-profile",
+      300_000,
+      async () => {
+        const profile = await BusinessProfile.findOne({
+          key: BUSINESS_PROFILE_KEY,
+        }).lean();
+        if (!profile?.published) {
+          return {
+            data: { state: "NOT_PUBLISHED" },
+            etag: '"business-profile-not-published"',
+          };
+        }
+        return {
+          data: {
+            state: "PUBLISHED",
+            profile: publicProfile(profile.published),
+            publishedRevision: profile.publishedRevision,
+            publishedAt: profile.publishedAt,
+          },
+          etag: `"business-profile-p${profile.publishedRevision}"`,
+        };
       },
-      etag: `"business-profile-p${profile.publishedRevision}"`,
-    };
+    );
   },
 
   async listAdminPages() {

@@ -28,7 +28,6 @@ const schema = createSchema(
       type: String,
       required: true,
       enum: [ORDER_PLACEMENT_SETTINGS_KEY],
-      default: ORDER_PLACEMENT_SETTINGS_KEY,
       immutable: true,
     },
     enabled: { type: Boolean, required: true, default: false },

@@ -76,6 +76,8 @@ describe("site settings administration boundary", () => {
       announcement: DEFAULT_ANNOUNCEMENT,
       homeHeroMedia: null,
       homeBackgroundMedia: null,
+      customStudioMedia: null,
+      homePage: expect.any(Object),
     });
     expect(await SiteSettings.countDocuments()).toBe(0);
   });

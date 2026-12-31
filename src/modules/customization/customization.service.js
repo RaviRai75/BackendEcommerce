@@ -15,6 +15,7 @@ import {
   ProductStatus,
   ProductVariantStatus,
 } from "../products/product.model.js";
+import { resolveVariantPrice } from "../products/product.service.js";
 import { getPaymentCapabilities } from "../../services/payment/index.js";
 import { mediaService } from "../../services/media/media.service.js";
 import { Pincode } from "../shipping/pincode.model.js";
@@ -40,6 +41,7 @@ import {
   CustomOrder,
   CustomCompletionStatus,
   CustomFulfillmentStatus,
+  CustomOrderPaymentPlan,
   CustomOrderPaymentStatus,
   CustomProductionStatus,
 } from "./customOrder.model.js";
@@ -337,7 +339,9 @@ async function submissionContext(actor, input, session) {
       name: product.name,
       slug: product.slug,
       ...(image ? { imageUrl: image.url } : {}),
-      pricePaise: product.basePricePaise,
+      pricePaise: variant
+        ? resolveVariantPrice(product, variant).pricePaise
+        : product.basePricePaise,
       revision: product.__v,
       ...(variant
         ? {
@@ -641,6 +645,16 @@ async function reply(actor, requestNumber, input, rawKey, req, flags) {
           ].includes(request.status)
         )
           throw invalidTransition();
+        if (
+          request.chatClosed &&
+          spec.visibility !== CustomMessageVisibility.INTERNAL
+        ) {
+          throw AppError.validation({
+            message: flags.admin
+              ? "Chat is closed for this request. Reopen chat before sending a public reply."
+              : "Chat has been closed for this order by our team.",
+          });
+        }
         const now = new Date();
         const from = request.status;
         const to = replyStatus(from, spec);
@@ -769,7 +783,7 @@ async function reply(actor, requestNumber, input, rawKey, req, flags) {
   };
 }
 
-function requestTransition(request, input) {
+function requestTransition(request, input, now = new Date()) {
   const allowed = {
     [CustomRequestAction.START_REVIEW]: [CustomRequestStatus.SUBMITTED],
     [CustomRequestAction.START_FEASIBILITY]: [CustomRequestStatus.UNDER_REVIEW],
@@ -792,6 +806,36 @@ function requestTransition(request, input) {
       CustomRequestStatus.QUOTE_SENT,
     ],
   };
+  if (input.action === CustomRequestAction.CLOSE_CHAT) {
+    if (
+      request.chatClosed === true ||
+      [CustomRequestStatus.REJECTED, CustomRequestStatus.CANCELLED].includes(
+        request.status,
+      )
+    )
+      throw invalidTransition();
+    return {
+      status: request.status,
+      priority: request.priority,
+      chatClosed: true,
+      chatClosedAt: now,
+    };
+  }
+  if (input.action === CustomRequestAction.REOPEN_CHAT) {
+    if (
+      request.chatClosed !== true ||
+      [CustomRequestStatus.REJECTED, CustomRequestStatus.CANCELLED].includes(
+        request.status,
+      )
+    )
+      throw invalidTransition();
+    return {
+      status: request.status,
+      priority: request.priority,
+      chatClosed: false,
+      chatClosedAt: null,
+    };
+  }
   if (input.action === CustomRequestAction.SET_PRIORITY) {
     if (
       request.priority === input.priority ||
@@ -809,7 +853,15 @@ function requestTransition(request, input) {
     REJECT: CustomRequestStatus.REJECTED,
     CANCEL: CustomRequestStatus.CANCELLED,
   }[input.action];
-  return { status, priority: request.priority };
+  return {
+    status,
+    priority: request.priority,
+    ...([CustomRequestStatus.REJECTED, CustomRequestStatus.CANCELLED].includes(
+      status,
+    )
+      ? { chatClosed: true, chatClosedAt: request.chatClosedAt ?? now }
+      : {}),
+  };
 }
 async function performRequestAction(actor, requestNumber, input, req) {
   const marker = operationId(req, "custom-action");
@@ -817,8 +869,8 @@ async function performRequestAction(actor, requestNumber, input, req) {
     async (session) => {
       const request = await loadRequest(requestNumber, null, session);
       if (request.__v !== input.expectedVersion) throw changed();
-      const transition = requestTransition(request, input);
       const now = new Date();
+      const transition = requestTransition(request, input, now);
       const version = request.__v + 1;
       const updated = await CustomRequest.findOneAndUpdate(
         {
@@ -1277,6 +1329,12 @@ async function acceptQuote(actor, requestNumber, input, rawKey, req) {
       const address = await canonicalAddress(input.shippingAddress, session);
       const now = new Date();
       const orderNumber = `${requestNumber}-ORDER`;
+      const paymentPlan = input.paymentPlan ?? CustomOrderPaymentPlan.FULL;
+      const advancePaise =
+        paymentPlan === CustomOrderPaymentPlan.SPLIT_50_50
+          ? Math.ceil(acceptedCharges.finalPaise / 2)
+          : acceptedCharges.finalPaise;
+      const balancePaise = acceptedCharges.finalPaise - advancePaise;
       const [customOrder] = await CustomOrder.create(
         [
           {
@@ -1311,6 +1369,10 @@ async function acceptQuote(actor, requestNumber, input, rawKey, req) {
             },
             shippingAddress: address,
             paymentMethod: "PREPAID",
+            paymentPlan,
+            advancePaise,
+            balancePaise,
+            paidPaise: 0,
             paymentStatus: CustomOrderPaymentStatus.PREPAID_PENDING,
             productionStatus: CustomProductionStatus.NOT_STARTED,
             fulfillmentStatus: CustomFulfillmentStatus.UNFULFILLED,
@@ -1634,11 +1696,13 @@ function orderHistory(axis, status, action, actor, at, marker, version) {
     version,
   };
 }
-async function mutateOrder(actor, orderNumber, input, req, kind) {
+async function mutateOrder(actor, orderNumber, input, req, kind, { admin = true } = {}) {
   const marker = operationId(req, `custom-${kind}`);
   return runCustomizationTransaction(
     async (session) => {
-      const order = await CustomOrder.findOne({ orderNumber }).session(session);
+      const orderFilter = { orderNumber };
+      if (!admin) orderFilter.owner = actor._id;
+      const order = await CustomOrder.findOne(orderFilter).session(session);
       if (!order) throw orderNotFound();
       if (order.__v !== input.expectedVersion)
         throw new AppError(ErrorCode.CUSTOM_ORDER_CHANGED);
@@ -1647,8 +1711,11 @@ async function mutateOrder(actor, orderNumber, input, req, kind) {
       let from;
       let to;
       if (kind === "production") {
+        const canStitch =
+          order.paymentStatus === CustomOrderPaymentStatus.PREPAID_CONFIRMED ||
+          order.paymentStatus === CustomOrderPaymentStatus.ADVANCE_PAID;
         if (
-          order.paymentStatus !== CustomOrderPaymentStatus.PREPAID_CONFIRMED ||
+          !canStitch ||
           order.fulfillmentStatus !== CustomFulfillmentStatus.UNFULFILLED ||
           order.completionStatus !== CustomCompletionStatus.OPEN
         )
@@ -1817,10 +1884,19 @@ async function mutateOrder(actor, orderNumber, input, req, kind) {
       );
       if (!request) throw requestNotFound();
       const requestVersion = request.__v + 1;
+      const shouldCloseChat = [
+        CustomRequestStatus.COMPLETED,
+        CustomRequestStatus.CANCELLED,
+      ].includes(requestStatus);
       const updatedRequest = await CustomRequest.findOneAndUpdate(
         { _id: request._id, __v: request.__v },
         {
-          $set: { status: requestStatus },
+          $set: {
+            status: requestStatus,
+            ...(shouldCloseChat
+              ? { chatClosed: true, chatClosedAt: request.chatClosedAt ?? now }
+              : {}),
+          },
           $inc: { __v: 1 },
           $push: {
             history: {
@@ -2108,6 +2184,98 @@ export const customizationService = {
         );
       },
       async () => false,
+    );
+  },
+  async cancelMyRequest(actor, requestNumber, input, req) {
+    const marker = operationId(req, "custom-cancel-request");
+    const updated = await runCustomizationTransaction(
+      async (session) => {
+        const request = await loadRequest(requestNumber, actor._id, session);
+        if (request.__v !== input.expectedVersion) throw changed();
+        if (
+          ![
+            CustomRequestStatus.SUBMITTED,
+            CustomRequestStatus.UNDER_REVIEW,
+            CustomRequestStatus.NEED_MORE_INFORMATION,
+            CustomRequestStatus.FEASIBILITY_CHECK,
+            CustomRequestStatus.QUOTE_PREPARED,
+            CustomRequestStatus.QUOTE_SENT,
+          ].includes(request.status)
+        )
+          throw invalidTransition();
+        const now = new Date();
+        const version = request.__v + 1;
+        const next = await CustomRequest.findOneAndUpdate(
+          {
+            _id: request._id,
+            owner: actor._id,
+            __v: input.expectedVersion,
+            status: request.status,
+          },
+          {
+            $set: {
+              status: CustomRequestStatus.CANCELLED,
+              chatClosed: true,
+              chatClosedAt: request.chatClosedAt ?? now,
+            },
+            $inc: { __v: 1 },
+            $push: {
+              history: {
+                $each: [
+                  history(
+                    CustomRequestAction.CANCEL,
+                    CustomRequestStatus.CANCELLED,
+                    actor,
+                    now,
+                    marker,
+                    version,
+                  ),
+                ],
+                $slice: -HISTORY_LIMIT,
+              },
+            },
+          },
+          { new: true, session, runValidators: true },
+        );
+        if (!next) throw changed();
+        await CustomRequestQuote.updateMany(
+          {
+            request: request._id,
+            status: { $in: [CustomQuoteStatus.DRAFT, CustomQuoteStatus.SENT] },
+          },
+          { $set: { status: CustomQuoteStatus.SUPERSEDED, supersededAt: now } },
+          { session },
+        );
+        await audit(
+          AuditAction.CUSTOM_REQUEST_STATUS_CHANGED,
+          actor,
+          AuditTargetType.CUSTOM_REQUEST,
+          request._id,
+          requestNumber,
+          {
+            action: CustomRequestAction.CANCEL,
+            fromStatus: request.status,
+            toStatus: CustomRequestStatus.CANCELLED,
+            fromVersion: request.__v,
+            toVersion: version,
+          },
+          req,
+          session,
+        );
+        return next;
+      },
+      async () => false,
+    );
+    return loadWithQuote(updated);
+  },
+  cancelMyOrder(actor, orderNumber, input, req) {
+    return mutateOrder(
+      actor,
+      orderNumber,
+      { ...input, action: CustomRequestAction.CANCEL },
+      req,
+      "cancel",
+      { admin: false },
     );
   },
   getOrder,

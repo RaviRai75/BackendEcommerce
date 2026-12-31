@@ -166,6 +166,7 @@ const pricingSchema = new mongoose.Schema(
     },
     deliveryChargePaise: { ...paise({ required: true }), immutable: true },
     codSurchargePaise: { ...paise({ required: true }), immutable: true },
+    prepaidSurchargePaise: { ...paise(), immutable: true },
     finalTotalPaise: { ...paise({ required: true }), immutable: true },
   },
   { strict: "throw", _id: false, versionKey: false },

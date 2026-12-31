@@ -1,6 +1,10 @@
 import { AppError } from "../../utils/AppError.js";
 import { ErrorCode } from "../../utils/errorCodes.js";
 import {
+  invalidateCategoryCache,
+  publicCache,
+} from "../../utils/publicCache.js";
+import {
   inSession,
   saveOptions,
   withCatalogueWrite,
@@ -90,19 +94,29 @@ async function publishedProductUses(categoryId, session) {
 
 export const categoryService = {
   async listPublic() {
-    const categories = await Category.find({ status: CategoryStatus.PUBLISHED })
-      .sort({ sortOrder: 1, name: 1 })
-      .lean();
-    return categories.map(publicCategory);
+    return publicCache.getOrLoad("categories:list", 300_000, async () => {
+      const categories = await Category.find({
+        status: CategoryStatus.PUBLISHED,
+      })
+        .sort({ sortOrder: 1, name: 1 })
+        .lean();
+      return categories.map(publicCategory);
+    });
   },
 
   async getPublicBySlug(slug) {
-    const category = await Category.findOne({
-      slug,
-      status: CategoryStatus.PUBLISHED,
-    }).lean();
-    if (!category) throw AppError.notFound("Category");
-    return publicCategory(category);
+    return publicCache.getOrLoad(
+      `categories:slug:${String(slug).trim().toLowerCase()}`,
+      300_000,
+      async () => {
+        const category = await Category.findOne({
+          slug,
+          status: CategoryStatus.PUBLISHED,
+        }).lean();
+        if (!category) throw AppError.notFound("Category");
+        return publicCategory(category);
+      },
+    );
   },
 
   async listAdmin({ page = 1, limit = 24, status, q } = {}) {
@@ -152,6 +166,7 @@ export const categoryService = {
       targetLabel: category.name,
       req,
     });
+    invalidateCategoryCache();
     return adminCategory(category);
   },
 
@@ -237,6 +252,7 @@ export const categoryService = {
         req,
       );
     }
+    invalidateCategoryCache();
     return adminCategory(category);
   },
 
@@ -308,6 +324,7 @@ export const categoryService = {
         req,
       );
     }
+    invalidateCategoryCache();
     return adminCategory(category);
   },
 };

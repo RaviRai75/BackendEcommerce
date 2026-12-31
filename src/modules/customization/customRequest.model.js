@@ -61,6 +61,8 @@ export const CustomRequestAction = Object.freeze({
   MARK_OUT_FOR_DELIVERY: "MARK_OUT_FOR_DELIVERY",
   MARK_DELIVERED: "MARK_DELIVERED",
   COMPLETE: "COMPLETE",
+  CLOSE_CHAT: "CLOSE_CHAT",
+  REOPEN_CHAT: "REOPEN_CHAT",
 });
 
 const selectedOptionSchema = new mongoose.Schema(
@@ -256,6 +258,8 @@ const schema = createSchema(
       enum: Object.values(CustomPriority),
       default: CustomPriority.NORMAL,
     },
+    chatClosed: { type: Boolean, required: true, default: false },
+    chatClosedAt: { type: Date, default: null },
     currentQuote: ref("CustomRequestQuote"),
     history: { type: [historySchema], required: true },
     creationIdempotencyKeyHash: shortText({

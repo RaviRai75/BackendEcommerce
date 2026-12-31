@@ -66,6 +66,8 @@ const variantShape = {
   sku: upperText(64),
   size: upperText(30),
   colour: lowerText(60),
+  priceRupees: rupeeAmountSchema.nullable().optional(),
+  compareAtPriceRupees: rupeeAmountSchema.nullable().optional(),
   stock: z.coerce.number().int().min(0).max(1_000_000),
   lowStockThreshold: z.coerce.number().int().min(0).max(1_000_000).default(3),
 };
@@ -75,6 +77,9 @@ const updateVariantSchema = strictObject({
   sku: variantShape.sku,
   size: variantShape.size,
   colour: variantShape.colour,
+  priceRupees: variantShape.priceRupees,
+  compareAtPriceRupees: variantShape.compareAtPriceRupees,
+  stock: z.coerce.number().int().min(0).max(1_000_000).optional(),
   lowStockThreshold: z.coerce.number().int().min(0).max(1_000_000).default(3),
   status: z.enum(Object.values(ProductVariantStatus)).optional(),
 });
@@ -225,6 +230,28 @@ function validatePrices(value, ctx) {
       code: z.ZodIssueCode.custom,
       path: ["compareAtPriceRupees"],
       message: "Compare-at price must be greater than the selling price.",
+    });
+  }
+  if (Array.isArray(value.variants)) {
+    value.variants.forEach((variant, index) => {
+      if (
+        variant.compareAtPriceRupees !== null &&
+        variant.compareAtPriceRupees !== undefined
+      ) {
+        const effectivePrice = variant.priceRupees ?? value.basePriceRupees;
+        if (
+          effectivePrice !== null &&
+          effectivePrice !== undefined &&
+          variant.compareAtPriceRupees <= effectivePrice
+        ) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["variants", index, "compareAtPriceRupees"],
+            message:
+              "Variant compare-at price must be greater than its selling price.",
+          });
+        }
+      }
     });
   }
 }

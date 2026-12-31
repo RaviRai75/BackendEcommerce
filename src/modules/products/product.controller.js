@@ -1,5 +1,9 @@
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import {
+  sendPublicCached,
+  sendPublicPaginated,
+} from "../../utils/publicCache.js";
+import {
   sendCreated,
   sendPaginated,
   sendSuccess,
@@ -11,28 +15,40 @@ import { recommendationService } from "./recommendation.service.js";
 const PUBLIC_FACET_CACHE_CONTROL =
   "public, max-age=30, stale-while-revalidate=60";
 
-export const listProductFacets = asyncHandler(async (_req, res) => {
-  res.set("Cache-Control", PUBLIC_FACET_CACHE_CONTROL);
-  sendSuccess(res, await productService.listPublicFacets());
+export const listProductFacets = asyncHandler(async (req, res) => {
+  sendPublicCached(req, res, await productService.listPublicFacets(), {
+    cacheControl: PUBLIC_FACET_CACHE_CONTROL,
+  });
 });
 
 export const listProducts = asyncHandler(async (req, res) => {
   const result = await productService.listPublic(req.query);
-  sendPaginated(res, result.products, result, {
-    sort: req.query.sort,
-    filters: result.appliedFilters,
-    search: result.search,
-  });
+  sendPublicPaginated(
+    req,
+    res,
+    result.products,
+    result,
+    {
+      sort: req.query.sort,
+      filters: result.appliedFilters,
+      search: result.search,
+    },
+    { cacheControl: "public, max-age=15, stale-while-revalidate=30" },
+  );
 });
 
 export const getProduct = asyncHandler(async (req, res) => {
-  sendSuccess(res, await productService.getPublicBySlug(req.params.slug));
+  sendPublicCached(req, res, await productService.getPublicBySlug(req.params.slug), {
+    cacheControl: "public, max-age=15, stale-while-revalidate=30",
+  });
 });
 
 export const listRelatedProducts = asyncHandler(async (req, res) => {
-  sendSuccess(
+  sendPublicCached(
+    req,
     res,
     await recommendationService.listRelated(req.params.slug, req.query.limit),
+    { cacheControl: "public, max-age=60, stale-while-revalidate=120" },
   );
 });
 

@@ -8,6 +8,7 @@ import {
 } from "../../../src/modules/orders/orderPlacementSettings.model.js";
 import { Pincode } from "../../../src/modules/shipping/pincode.model.js";
 import { evaluateServiceability } from "../../../src/modules/shipping/shipping.service.js";
+import { registerUser, promoteToAdmin } from "../../helpers/auth.js";
 import { useTestDatabase } from "../../helpers/database.js";
 
 useTestDatabase();
@@ -179,6 +180,42 @@ describe("GET /api/shipping/serviceability", () => {
     ).toMatchObject({
       status: "UNSERVICEABLE",
       message: "Currently we deliver only within Karnataka and Tamil Nadu.",
+    });
+  });
+
+  it("lets admin configure COD and Prepaid enablement and surcharges while rejecting both disabled", async () => {
+    await seedDeliveryPolicy();
+    const admin = await registerUser(app, { email: "shipping-admin@example.test" });
+    await promoteToAdmin(admin.registration.email);
+
+    const invalid = await request(app)
+      .patch("/api/admin/shipping/settings")
+      .set("Authorization", `Bearer ${admin.accessToken}`)
+      .send({
+        cod: { enabled: false, surchargePaise: 0 },
+        prepaid: { enabled: false, surchargePaise: 0 },
+      });
+    expect(invalid.status).toBe(422);
+
+    const updated = await request(app)
+      .patch("/api/admin/shipping/settings")
+      .set("Authorization", `Bearer ${admin.accessToken}`)
+      .send({
+        deliveryScope: "STATES",
+        allowedStates: ["Karnataka"],
+        flatDeliveryPaise: 9_900,
+        freeDeliveryThresholdPaise: 199_900,
+        cod: { enabled: true, surchargePaise: 5_000 },
+        prepaid: { enabled: true, surchargePaise: 2_500 },
+      });
+    expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+    expect(updated.body.data).toMatchObject({
+      deliveryScope: "STATES",
+      allowedStates: ["Karnataka"],
+      flatDeliveryPaise: 9_900,
+      freeDeliveryThresholdPaise: 199_900,
+      cod: { enabled: true, surchargePaise: 5_000 },
+      prepaid: { enabled: true, surchargePaise: 2_500 },
     });
   });
 });

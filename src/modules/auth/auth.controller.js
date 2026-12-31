@@ -18,7 +18,9 @@ import {
   csrfCookieOptions,
   refreshCookieOptions,
 } from "../../config/cookies.js";
+import { AppError } from "../../utils/AppError.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
+import { ErrorCode } from "../../utils/errorCodes.js";
 import { sendCreated, sendSuccess } from "../../utils/response.js";
 import { authService } from "./auth.service.js";
 import { UserRole } from "../users/user.model.js";
@@ -36,20 +38,32 @@ function audienceForRole(role) {
   return role === UserRole.ADMIN ? AuthAudience.ADMIN : AuthAudience.CUSTOMER;
 }
 
+const TERMINAL_REFRESH_ERRORS = new Set([
+  ErrorCode.UNAUTHENTICATED,
+  ErrorCode.SESSION_EXPIRED,
+  ErrorCode.FORBIDDEN,
+  ErrorCode.CSRF_FAILED,
+]);
+
+function isTerminalRefreshError(error) {
+  return error instanceof AppError && TERMINAL_REFRESH_ERRORS.has(error.code);
+}
+
 function clearAuthCookies(res, audience) {
   const names = authCookieNames(audience);
-  res.clearCookie(names.refresh, clearRefreshCookieOptions());
-  res.clearCookie(names.csrf, clearCsrfCookieOptions());
+  res.clearCookie(names.refresh, clearRefreshCookieOptions(audience));
+  res.clearCookie(names.csrf, clearCsrfCookieOptions(audience));
 }
 
 function completeAuthentication(
   res,
   { user, accessToken, expiresInSeconds, refreshToken },
 ) {
-  const names = authCookieNames(audienceForRole(user.role));
+  const audience = audienceForRole(user.role);
+  const names = authCookieNames(audience);
   const csrfToken = createCsrfToken();
-  res.cookie(names.refresh, refreshToken, refreshCookieOptions());
-  res.cookie(names.csrf, csrfToken, csrfCookieOptions());
+  res.cookie(names.refresh, refreshToken, refreshCookieOptions(audience));
+  res.cookie(names.csrf, csrfToken, csrfCookieOptions(audience));
 
   return {
     user: user.toPublicProfile(),
@@ -104,9 +118,11 @@ export const refresh = asyncHandler(async (req, res) => {
     );
     sendSuccess(res, completeAuthentication(res, result));
   } catch (error) {
-    // A dead or wrong-audience customer cookie is removed so the browser
-    // stops presenting it.
-    clearAuthCookies(res, AuthAudience.CUSTOMER);
+    // Only clear the 90-day cookie on terminal auth failures (revoked/expired/wrong audience).
+    // Never wipe persistent cookies on transient 500/503 DB errors.
+    if (isTerminalRefreshError(error)) {
+      clearAuthCookies(res, AuthAudience.CUSTOMER);
+    }
     throw error;
   }
 });
@@ -121,7 +137,9 @@ export const adminRefresh = asyncHandler(async (req, res) => {
     );
     sendSuccess(res, completeAuthentication(res, result));
   } catch (error) {
-    clearAuthCookies(res, AuthAudience.ADMIN);
+    if (isTerminalRefreshError(error)) {
+      clearAuthCookies(res, AuthAudience.ADMIN);
+    }
     throw error;
   }
 });

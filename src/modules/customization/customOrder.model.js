@@ -9,8 +9,13 @@ import {
   shortText,
 } from "../../utils/schema.js";
 
+export const CustomOrderPaymentPlan = Object.freeze({
+  FULL: "FULL",
+  SPLIT_50_50: "SPLIT_50_50",
+});
 export const CustomOrderPaymentStatus = Object.freeze({
   PREPAID_PENDING: "PREPAID_PENDING",
+  ADVANCE_PAID: "ADVANCE_PAID",
   PREPAID_CONFIRMED: "PREPAID_CONFIRMED",
   CANCELLED: "CANCELLED",
 });
@@ -134,9 +139,16 @@ const schema = createSchema(
       type: String,
       required: true,
       enum: ["PREPAID"],
-      default: "PREPAID",
       immutable: true,
     },
+    paymentPlan: {
+      type: String,
+      enum: Object.values(CustomOrderPaymentPlan),
+      immutable: true,
+    },
+    advancePaise: { ...paise(), immutable: true },
+    balancePaise: { ...paise(), immutable: true },
+    paidPaise: { ...paise({ default: 0 }) },
     paymentStatus: {
       type: String,
       required: true,
@@ -161,6 +173,7 @@ const schema = createSchema(
       enum: Object.values(CustomCompletionStatus),
       default: CustomCompletionStatus.OPEN,
     },
+    advancePaidAt: Date,
     paidAt: Date,
     shippedAt: Date,
     outForDeliveryAt: Date,

@@ -122,6 +122,8 @@ export function customerCustomRequestDto(
     references: (value.references ?? []).map(referenceDto).filter(Boolean),
     status: value.status,
     priority: value.priority,
+    chatClosed: Boolean(value.chatClosed),
+    chatClosedAt: value.chatClosedAt ?? null,
     quote: quoteDto(quote, boundPolicy),
     history: publicHistory(value.history),
     createdAt: value.createdAt,
@@ -195,6 +197,14 @@ export function adminCustomOrderSummaryDto(order) {
       finalPaise: value.quote.finalPaise,
       currency: value.quote.currency,
     },
+    paymentPlan: value.paymentPlan ?? "FULL",
+    advancePaise: value.advancePaise ?? value.quote.finalPaise,
+    balancePaise: value.balancePaise ?? 0,
+    paidPaise: value.paidPaise ?? 0,
+    remainingPaise: Math.max(
+      0,
+      value.quote.finalPaise - (value.paidPaise ?? 0),
+    ),
     paymentStatus: value.paymentStatus,
     productionStatus: value.productionStatus,
     fulfillmentStatus: value.fulfillmentStatus,
@@ -206,6 +216,15 @@ export function adminCustomOrderSummaryDto(order) {
 export function customOrderDto(order, shipment = null) {
   const value = plain(order);
   const tracking = plain(shipment);
+  const totalPaise = value.quote.finalPaise;
+  const paidPaise =
+    value.paymentStatus === "PREPAID_CONFIRMED"
+      ? totalPaise
+      : (value.paidPaise ?? 0);
+  const advancePaise =
+    value.advancePaise > 0 ? value.advancePaise : totalPaise;
+  const balancePaise =
+    value.balancePaise !== undefined ? value.balancePaise : totalPaise - advancePaise;
   return {
     orderNumber: value.orderNumber,
     requestNumber: value.requestNumber,
@@ -213,10 +232,16 @@ export function customOrderDto(order, shipment = null) {
     quote: acceptedQuoteDto(value.quote),
     shippingAddress: value.shippingAddress,
     paymentMethod: value.paymentMethod,
+    paymentPlan: value.paymentPlan ?? "FULL",
+    advancePaise,
+    balancePaise,
+    paidPaise,
+    remainingPaise: Math.max(0, totalPaise - paidPaise),
     paymentStatus: value.paymentStatus,
     productionStatus: value.productionStatus,
     fulfillmentStatus: value.fulfillmentStatus,
     completionStatus: value.completionStatus,
+    advancePaidAt: value.advancePaidAt ?? null,
     paidAt: value.paidAt ?? null,
     shippedAt: value.shippedAt ?? null,
     outForDeliveryAt: value.outForDeliveryAt ?? null,

@@ -10,6 +10,10 @@
  *   remove  — admin hard-deletes a photo
  */
 import { AppError } from "../../utils/AppError.js";
+import {
+  invalidateGalleryCache,
+  publicCache,
+} from "../../utils/publicCache.js";
 import { mediaService } from "../../services/media/media.service.js";
 import { WorkGalleryPhoto } from "./workGalleryPhoto.model.js";
 
@@ -29,10 +33,12 @@ function photoDto(doc) {
 export const workGalleryService = {
   /** Public: visible photos ordered by sortOrder asc. */
   async list() {
-    const photos = await WorkGalleryPhoto.find({ isVisible: true })
-      .sort({ sortOrder: 1, _id: 1 })
-      .lean();
-    return photos.map(photoDto);
+    return publicCache.getOrLoad("gallery:list", 300_000, async () => {
+      const photos = await WorkGalleryPhoto.find({ isVisible: true })
+        .sort({ sortOrder: 1, _id: 1 })
+        .lean();
+      return photos.map(photoDto);
+    });
   },
 
   /** Admin: all photos (visible + hidden) ordered by sortOrder asc. */
@@ -54,6 +60,7 @@ export const workGalleryService = {
       isVisible: true,
       uploadedBy: user._id,
     });
+    invalidateGalleryCache();
     return photoDto(photo);
   },
 
@@ -64,6 +71,7 @@ export const workGalleryService = {
     if (altText !== undefined) photo.altText = altText;
     if (isVisible !== undefined) photo.isVisible = isVisible;
     await photo.save();
+    invalidateGalleryCache();
     return photoDto(photo);
   },
 
@@ -91,6 +99,7 @@ export const workGalleryService = {
       },
     }));
     await WorkGalleryPhoto.bulkWrite(ops, { ordered: false });
+    invalidateGalleryCache();
     return this.listAll();
   },
 
@@ -99,5 +108,6 @@ export const workGalleryService = {
     const photo = await WorkGalleryPhoto.findByIdAndDelete(id).lean();
     if (!photo) throw AppError.notFound("Gallery photo");
     await mediaService.deleteByPublicId(photo.publicId, actor, req);
+    invalidateGalleryCache();
   },
 };

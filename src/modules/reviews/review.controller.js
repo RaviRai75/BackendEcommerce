@@ -1,4 +1,8 @@
 import { asyncHandler } from "../../utils/asyncHandler.js";
+import {
+  sendPublicCached,
+  sendPublicPaginated,
+} from "../../utils/publicCache.js";
 import { sendPaginated, sendSuccess } from "../../utils/response.js";
 import { reviewService } from "./review.service.js";
 
@@ -23,8 +27,10 @@ export const listMyReviews = asyncHandler(async (req, res) => {
   sendPaginated(res, result.reviews, result);
 });
 
-export const listFeaturedReviews = asyncHandler(async (_req, res) => {
-  sendSuccess(res, await reviewService.listFeatured());
+export const listFeaturedReviews = asyncHandler(async (req, res) => {
+  sendPublicCached(req, res, await reviewService.listFeatured(), {
+    cacheControl: "public, max-age=60, stale-while-revalidate=120",
+  });
 });
 
 export const listPublicProductReviews = asyncHandler(async (req, res) => {
@@ -32,7 +38,14 @@ export const listPublicProductReviews = asyncHandler(async (req, res) => {
     req.params.slug,
     req.query,
   );
-  sendPaginated(res, result.reviews, result, { summary: result.summary });
+  sendPublicPaginated(
+    req,
+    res,
+    result.reviews,
+    result,
+    { summary: result.summary },
+    { cacheControl: "public, max-age=60, stale-while-revalidate=120" },
+  );
 });
 
 export const listAdminReviews = asyncHandler(async (req, res) => {

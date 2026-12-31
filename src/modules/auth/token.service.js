@@ -106,19 +106,26 @@ export function verifyAccessToken(token) {
   }
 }
 
+export function refreshTokenTtlDays(role = UserRole.USER) {
+  return role === UserRole.ADMIN
+    ? env.ADMIN_REFRESH_TOKEN_TTL_DAYS
+    : env.REFRESH_TOKEN_TTL_DAYS;
+}
+
 /**
  * A refresh token: 32 bytes of randomness, base64url encoded.
  *
  * Opaque by design — see the note at the top of this file.
  *
+ * @param {string} [role]
  * @returns {{ token: string, tokenHash: string, expiresAt: Date }}
  */
-export function createRefreshToken() {
+export function createRefreshToken(role = UserRole.USER) {
   const token = randomBytes(32).toString('base64url');
   return {
     token,
     tokenHash: hashRefreshToken(token),
-    expiresAt: new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 86_400_000),
+    expiresAt: new Date(Date.now() + refreshTokenTtlDays(role) * 86_400_000),
   };
 }
 

@@ -1,4 +1,5 @@
 import { operationalPolicyService } from "../content/operationalPolicy.service.js";
+import { invalidateContentCache } from "../../utils/publicCache.js";
 import { pincodeService } from "./pincode.service.js";
 import {
   ORDER_PLACEMENT_SETTINGS_KEY,
@@ -135,28 +136,37 @@ export const shippingService = {
       flatDeliveryPaise: settings?.flatDeliveryPaise ?? 9900,
       freeDeliveryThresholdPaise: settings?.freeDeliveryThresholdPaise ?? 199900,
       pincodeChargeOverrides: settings?.pincodeChargeOverrides ?? [],
+      cod: {
+        enabled: settings?.cod?.enabled ?? true,
+        surchargePaise: settings?.cod?.surchargePaise ?? 0,
+      },
+      prepaid: {
+        enabled: settings?.prepaid?.enabled ?? true,
+        surchargePaise: settings?.prepaid?.surchargePaise ?? 0,
+      },
     };
   },
 
   async updateAdminSettings(input) {
-    const settings = await OrderPlacementSettings.findOne({
+    const existing = await OrderPlacementSettings.findOne({
       key: ORDER_PLACEMENT_SETTINGS_KEY,
-    });
-    if (!settings) throw new Error("Order placement settings not found.");
+    }).lean();
 
+    const $set = {};
     if (input.deliveryScope) {
-      settings.deliveryScope = input.deliveryScope;
+      $set.deliveryScope = input.deliveryScope;
     }
     if (Array.isArray(input.allowedStates)) {
-      settings.allowedStates = input.allowedStates
-        .map((s) => String(s).trim())
-        .filter(Boolean);
-      if (settings.allowedStates.length > 0) {
-        settings.allowedState = settings.allowedStates[0];
+      const uniqueStates = [
+        ...new Set(input.allowedStates.map((s) => String(s).trim()).filter(Boolean)),
+      ];
+      $set.allowedStates = uniqueStates;
+      if (uniqueStates.length > 0) {
+        $set.allowedState = uniqueStates[0];
       }
     }
     if (Array.isArray(input.restrictedPincodes)) {
-      settings.restrictedPincodes = [
+      $set.restrictedPincodes = [
         ...new Set(
           input.restrictedPincodes
             .map((p) => String(p).trim())
@@ -165,16 +175,52 @@ export const shippingService = {
       ];
     }
     if (input.flatDeliveryPaise !== undefined) {
-      settings.flatDeliveryPaise = input.flatDeliveryPaise;
+      $set.flatDeliveryPaise = input.flatDeliveryPaise;
     }
     if (input.freeDeliveryThresholdPaise !== undefined) {
-      settings.freeDeliveryThresholdPaise = input.freeDeliveryThresholdPaise;
+      $set.freeDeliveryThresholdPaise = input.freeDeliveryThresholdPaise;
     }
     if (Array.isArray(input.pincodeChargeOverrides)) {
-      settings.pincodeChargeOverrides = input.pincodeChargeOverrides;
+      $set.pincodeChargeOverrides = input.pincodeChargeOverrides;
     }
-    settings.version = (settings.version || 1) + 1;
-    await settings.save();
+    if (input.cod) {
+      $set.cod = {
+        enabled: Boolean(input.cod.enabled),
+        surchargePaise: Number(input.cod.surchargePaise) || 0,
+      };
+    }
+    if (input.prepaid) {
+      $set.prepaid = {
+        enabled: Boolean(input.prepaid.enabled),
+        surchargePaise: Number(input.prepaid.surchargePaise) || 0,
+      };
+    }
+
+    if (!existing) {
+      await OrderPlacementSettings.create({
+        key: ORDER_PLACEMENT_SETTINGS_KEY,
+        enabled: true,
+        version: 1,
+        deliveryScope: "STATES",
+        allowedStates: ["Karnataka"],
+        allowedState: "Karnataka",
+        restrictedPincodes: [],
+        flatDeliveryPaise: 9900,
+        freeDeliveryThresholdPaise: 199900,
+        pincodeChargeOverrides: [],
+        cod: { enabled: true, surchargePaise: 0 },
+        prepaid: { enabled: true, surchargePaise: 0 },
+        ...$set,
+      });
+    } else {
+      await OrderPlacementSettings.updateOne(
+        { key: ORDER_PLACEMENT_SETTINGS_KEY },
+        { $set, $inc: { version: 1 } },
+        { runValidators: true },
+      );
+    }
+
+    invalidateContentCache();
     return this.getAdminSettings();
   },
 

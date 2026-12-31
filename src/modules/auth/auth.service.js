@@ -151,7 +151,11 @@ async function auditAccountLocked(user, req) {
  * @returns {Promise<{ accessToken: string, expiresInSeconds: number, refreshToken: string, session: object }>}
  */
 async function issueSession({ user, context = {}, generation = 0 }) {
-  const { token: refreshToken, tokenHash, expiresAt } = createRefreshToken();
+  const {
+    token: refreshToken,
+    tokenHash,
+    expiresAt,
+  } = createRefreshToken(user.role);
 
   const session = await Session.create({
     user: user._id,

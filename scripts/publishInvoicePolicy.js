@@ -1,5 +1,4 @@
-#!/usr/bin/env node
-/** Publishes an explicitly confirmed immutable normal-order invoice policy. */
+/** Publishes an explicitly confirmed immutable normal-order invoice policy (CLI: node scripts/publishInvoicePolicy.js). */
 import { pathToFileURL } from "node:url";
 import {
   InvoiceRegistrationMode,

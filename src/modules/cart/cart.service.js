@@ -74,8 +74,14 @@ async function cartDto(items) {
       status = CartLineStatus.INSUFFICIENT_STOCK;
 
     const priced = Boolean(product && variant);
-    const unitPricePaise = priced ? product.pricePaise : null;
-    const compareAtUnitPricePaise = priced ? product.compareAtPricePaise : null;
+    const unitPricePaise = priced
+      ? (variant.pricePaise ?? product.pricePaise)
+      : null;
+    const compareAtUnitPricePaise = priced
+      ? Number.isInteger(variant.pricePaise)
+        ? (variant.compareAtPricePaise ?? null)
+        : product.compareAtPricePaise
+      : null;
     const effectiveCompareAt = priced
       ? (compareAtUnitPricePaise ?? unitPricePaise)
       : null;

@@ -422,4 +422,25 @@ describe("Task 19 advisory order quote", () => {
       finalTotalPaise: 23_500,
     });
   });
+
+  it("includes prepaid surcharge in quote and placement pricing when configured above zero", async () => {
+    const { account } = await readyCart({
+      settings: {
+        prepaid: { enabled: true, surchargePaise: 2_500 },
+      },
+    });
+    const advisory = await quote(account);
+    expect(advisory.status).toBe(200);
+    expect(
+      advisory.body.data.paymentOptions.find(
+        (entry) => entry.paymentMethod === "PREPAID",
+      ).pricing,
+    ).toMatchObject({
+      merchandiseSubtotalPaise: 12_000,
+      deliveryChargePaise: 2_500,
+      codSurchargePaise: 0,
+      prepaidSurchargePaise: 2_500,
+      finalTotalPaise: 17_000,
+    });
+  });
 });

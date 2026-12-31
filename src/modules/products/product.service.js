@@ -1,6 +1,10 @@
 import { AppError } from "../../utils/AppError.js";
 import { ErrorCode } from "../../utils/errorCodes.js";
 import {
+  invalidateCatalogueCache,
+  publicCache,
+} from "../../utils/publicCache.js";
+import {
   inSession,
   saveOptions,
   withCatalogueWrite,
@@ -102,16 +106,60 @@ function stockSummary(variants = []) {
   };
 }
 
+export function resolveVariantPrice(product, variant) {
+  const base = product?.basePricePaise ?? 0;
+  if (variant?.pricePaise !== null && variant?.pricePaise !== undefined) {
+    const compareAt =
+      variant.compareAtPricePaise !== null &&
+      variant.compareAtPricePaise !== undefined &&
+      variant.compareAtPricePaise > variant.pricePaise
+        ? variant.compareAtPricePaise
+        : null;
+    return { pricePaise: variant.pricePaise, compareAtPricePaise: compareAt };
+  }
+  const fallbackCompareAt =
+    variant?.compareAtPricePaise ?? product?.compareAtPricePaise ?? null;
+  return {
+    pricePaise: base,
+    compareAtPricePaise:
+      fallbackCompareAt !== null &&
+      fallbackCompareAt !== undefined &&
+      fallbackCompareAt > base
+        ? fallbackCompareAt
+        : null,
+  };
+}
+
 function publicSummary(product, reviewSummary) {
   const media = sortedMedia(product);
   const variants = activeVariants(product.variants ?? []);
+  const pricedVariants = variants.map((variant) =>
+    resolveVariantPrice(product, variant),
+  );
+  const sellingPrices = pricedVariants.map((entry) => entry.pricePaise);
+  const minPricePaise = sellingPrices.length
+    ? Math.min(...sellingPrices)
+    : product.basePricePaise;
+  const maxPricePaise = sellingPrices.length
+    ? Math.max(...sellingPrices)
+    : product.basePricePaise;
+  const startingVariant = pricedVariants.find(
+    (entry) => entry.pricePaise === minPricePaise,
+  );
   return {
     id: product._id.toString(),
     slug: product.slug,
     name: product.name,
     shortDescription: product.shortDescription ?? null,
-    pricePaise: product.basePricePaise,
-    compareAtPricePaise: product.compareAtPricePaise ?? null,
+    pricePaise: minPricePaise,
+    minPricePaise,
+    maxPricePaise,
+    compareAtPricePaise:
+      minPricePaise === maxPricePaise
+        ? (startingVariant?.compareAtPricePaise ??
+          product.compareAtPricePaise ??
+          null)
+        : (startingVariant?.compareAtPricePaise ?? null),
     primaryMedia:
       media.find((item) => item.type === ProductMediaType.IMAGE) ??
       media[0] ??
@@ -129,6 +177,7 @@ function publicSummary(product, reviewSummary) {
 function publicDetail(product, reviewSummary, sizeGuide) {
   return {
     ...publicSummary(product, reviewSummary),
+    basePricePaise: product.basePricePaise,
     description: product.description ?? null,
     collections: (product.collections ?? [])
       .map(relationSummary)
@@ -139,14 +188,19 @@ function publicDetail(product, reviewSummary, sizeGuide) {
     madeIn: product.madeIn ?? null,
     tags: product.tags ?? [],
     media: sortedMedia(product),
-    variants: activeVariants(product.variants ?? []).map((variant) => ({
-      id: variant._id.toString(),
-      sku: variant.sku,
-      size: variant.size,
-      colour: variant.colour,
-      stock: variant.stock,
-      lowStock: variant.stock > 0 && variant.stock <= variant.lowStockThreshold,
-    })),
+    variants: activeVariants(product.variants ?? []).map((variant) => {
+      const effective = resolveVariantPrice(product, variant);
+      return {
+        id: variant._id.toString(),
+        sku: variant.sku,
+        size: variant.size,
+        colour: variant.colour,
+        pricePaise: effective.pricePaise,
+        compareAtPricePaise: effective.compareAtPricePaise,
+        stock: variant.stock,
+        lowStock: variant.stock > 0 && variant.stock <= variant.lowStockThreshold,
+      };
+    }),
     seo: {
       title: product.seo?.title ?? null,
       description: product.seo?.description ?? null,
@@ -166,19 +220,28 @@ function adminProduct(product) {
   );
   return {
     ...publicDetail(value),
+    pricePaise: value.basePricePaise,
+    compareAtPricePaise: value.compareAtPricePaise ?? null,
     media: sortedMedia(value, { includeManagement: true }),
     categoryId,
     collectionIds,
-    variants: (value.variants ?? []).map((variant) => ({
-      id: variant._id.toString(),
-      sku: variant.sku,
-      size: variant.size,
-      colour: variant.colour,
-      stock: variant.stock,
-      lowStockThreshold: variant.lowStockThreshold,
-      status: variant.status ?? ProductVariantStatus.ACTIVE,
-      retiredAt: variant.retiredAt ?? null,
-    })),
+    variants: (value.variants ?? []).map((variant) => {
+      const effective = resolveVariantPrice(value, variant);
+      return {
+        id: variant._id.toString(),
+        sku: variant.sku,
+        size: variant.size,
+        colour: variant.colour,
+        pricePaise: variant.pricePaise ?? null,
+        compareAtPricePaise: variant.compareAtPricePaise ?? null,
+        effectivePricePaise: effective.pricePaise,
+        effectiveCompareAtPricePaise: effective.compareAtPricePaise,
+        stock: variant.stock,
+        lowStockThreshold: variant.lowStockThreshold,
+        status: variant.status ?? ProductVariantStatus.ACTIVE,
+        retiredAt: variant.retiredAt ?? null,
+      };
+    }),
     revision: value.__v ?? 0,
     customizationMode: value.customizationMode ?? "INHERIT",
     customizationOverride: value.customizationOverride ?? null,
@@ -235,6 +298,21 @@ async function ensureRelations(
   }
 }
 
+function persistenceVariant(variant) {
+  const next = { ...variant };
+  if (Object.hasOwn(next, "priceRupees")) {
+    const price = next.priceRupees;
+    delete next.priceRupees;
+    next.pricePaise = price ?? undefined;
+  }
+  if (Object.hasOwn(next, "compareAtPriceRupees")) {
+    const compareAt = next.compareAtPriceRupees;
+    delete next.compareAtPriceRupees;
+    next.compareAtPricePaise = compareAt ?? undefined;
+  }
+  return next;
+}
+
 function persistenceFields(input) {
   const fields = {};
   for (const field of [
@@ -247,7 +325,6 @@ function persistenceFields(input) {
     "careInstructions",
     "madeIn",
     "tags",
-    "variants",
     "media",
     "isNewArrival",
     "isBestseller",
@@ -259,6 +336,9 @@ function persistenceFields(input) {
     "seo",
   ]) {
     if (Object.hasOwn(input, field)) fields[field] = input[field];
+  }
+  if (Object.hasOwn(input, "variants")) {
+    fields.variants = input.variants.map(persistenceVariant);
   }
   if (Object.hasOwn(input, "categoryId")) fields.category = input.categoryId;
   if (Object.hasOwn(input, "collectionIds")) {
@@ -328,7 +408,7 @@ function preserveVariantIds(product, variants) {
       return {
         ...fields,
         status: ProductVariantStatus.ACTIVE,
-        stock: 0,
+        stock: fields.stock ?? 0,
       };
     }
 
@@ -344,6 +424,12 @@ function preserveVariantIds(product, variants) {
     return {
       ...fields,
       _id: existing._id,
+      pricePaise: Object.hasOwn(fields, "pricePaise")
+        ? fields.pricePaise
+        : existing.pricePaise,
+      compareAtPricePaise: Object.hasOwn(fields, "compareAtPricePaise")
+        ? fields.compareAtPricePaise
+        : existing.compareAtPricePaise,
       stock: existing.stock,
       status,
       retiredAt:
@@ -572,12 +658,17 @@ export const productService = {
           variant._id.toString() === item.variantId.toString() &&
           variant.status !== ProductVariantStatus.RETIRED,
       );
+      const effectiveVariant = variantDocument
+        ? resolveVariantPrice(productDocument, variantDocument)
+        : null;
       const variant = variantDocument
         ? {
             id: variantDocument._id.toString(),
             sku: variantDocument.sku,
             size: variantDocument.size,
             colour: variantDocument.colour,
+            pricePaise: effectiveVariant.pricePaise,
+            compareAtPricePaise: effectiveVariant.compareAtPricePaise,
             stock: variantDocument.stock,
             lowStock:
               variantDocument.stock > 0 &&
@@ -622,7 +713,8 @@ export const productService = {
   },
 
   async listPublicFacets() {
-    const relationConstraint = await publicRelationConstraint();
+    return publicCache.getOrLoad("facets:public", 60_000, async () => {
+      const relationConstraint = await publicRelationConstraint();
     const [facets] = await Product.aggregate([
       {
         $match: {
@@ -652,7 +744,7 @@ export const productService = {
                             as: "candidate",
                             cond: {
                               $ne: [
-                                "$candidate.status",
+                                "$$candidate.status",
                                 ProductVariantStatus.RETIRED,
                               ],
                             },
@@ -683,7 +775,7 @@ export const productService = {
                             as: "candidate",
                             cond: {
                               $ne: [
-                                "$candidate.status",
+                                "$$candidate.status",
                                 ProductVariantStatus.RETIRED,
                               ],
                             },
@@ -797,10 +889,20 @@ export const productService = {
         maxPricePaise: price?.maxPricePaise ?? null,
       },
     };
+    });
   },
 
   async listPublic(filters) {
-    const interpretation = await productSearchService.interpret(filters.q);
+    const key = `products:list:${JSON.stringify(
+      Object.keys(filters ?? {})
+        .sort()
+        .reduce((acc, k) => {
+          if (filters[k] !== undefined && filters[k] !== "") acc[k] = filters[k];
+          return acc;
+        }, {}),
+    )}`;
+    return publicCache.getOrLoad(key, 20_000, async () => {
+      const interpretation = await productSearchService.interpret(filters.q);
     const effectiveFilters = mergeSearchFilters(filters, interpretation);
     const safePage = Math.min(Math.max(effectiveFilters.page, 1), 10_000);
     const safeLimit = Math.min(Math.max(effectiveFilters.limit, 1), 60);
@@ -834,13 +936,44 @@ export const productService = {
       effectiveFilters.minPrice !== undefined ||
       effectiveFilters.maxPrice !== undefined
     ) {
-      query.basePricePaise = {};
+      const priceBounds = {};
       if (effectiveFilters.minPrice !== undefined) {
-        query.basePricePaise.$gte = effectiveFilters.minPrice;
+        priceBounds.$gte = effectiveFilters.minPrice;
       }
       if (effectiveFilters.maxPrice !== undefined) {
-        query.basePricePaise.$lte = effectiveFilters.maxPrice;
+        priceBounds.$lte = effectiveFilters.maxPrice;
       }
+      const priceClause = {
+        $or: [
+          {
+            variants: {
+              $elemMatch: {
+                status: { $ne: ProductVariantStatus.RETIRED },
+                pricePaise: priceBounds,
+              },
+            },
+          },
+          {
+            $and: [
+              { basePricePaise: priceBounds },
+              {
+                $or: [
+                  { variants: { $size: 0 } },
+                  {
+                    variants: {
+                      $elemMatch: {
+                        status: { $ne: ProductVariantStatus.RETIRED },
+                        pricePaise: null,
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+      query.$and = [...(query.$and ?? []), priceClause];
     }
 
     const variantFilter = {};
@@ -903,30 +1036,37 @@ export const productService = {
       appliedFilters,
       search,
     };
+    });
   },
 
   async getPublicBySlug(slug) {
-    const product = await Product.findOne({
-      slug,
-      status: ProductStatus.PUBLISHED,
-      ...(await publicRelationConstraint()),
-    })
-      .populate("category", "name slug customization sizeGuide __v")
-      .populate("collections", "name slug")
-      .lean();
-    if (!product) throw AppError.notFound("Product");
-    const [summaries, sizeGuide] = await Promise.all([
-      reviewSummariesForProductIds([product._id]),
-      sizeGuideService.resolveForProduct(product),
-    ]);
-    return publicDetail(
-      product,
-      summaries.get(product._id.toString()) ?? {
-        averageRating: null,
-        reviewCount: 0,
-        distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+    return publicCache.getOrLoad(
+      `products:slug:${String(slug ?? "").trim().toLowerCase()}`,
+      20_000,
+      async () => {
+        const product = await Product.findOne({
+          slug,
+          status: ProductStatus.PUBLISHED,
+          ...(await publicRelationConstraint()),
+        })
+          .populate("category", "name slug customization sizeGuide __v")
+          .populate("collections", "name slug")
+          .lean();
+        if (!product) throw AppError.notFound("Product");
+        const [summaries, sizeGuide] = await Promise.all([
+          reviewSummariesForProductIds([product._id]),
+          sizeGuideService.resolveForProduct(product),
+        ]);
+        return publicDetail(
+          product,
+          summaries.get(product._id.toString()) ?? {
+            averageRating: null,
+            reviewCount: 0,
+            distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+          },
+          sizeGuide,
+        );
       },
-      sizeGuide,
     );
   },
 
@@ -983,11 +1123,13 @@ export const productService = {
       targetLabel: product.name,
       req,
     });
+    invalidateCatalogueCache();
     return adminProduct(product);
   },
 
   async update(id, input, actor, req) {
     let changedFields = [];
+    let variantPricesChanged = false;
     let productId;
     let previousAssetIds = [];
     await withCatalogueWrite(async (session) => {
@@ -1037,7 +1179,34 @@ export const productService = {
         });
       }
       if (fields.variants) {
+        const previousPrices = new Map(
+          (product.variants ?? []).map((variant) => [
+            variant._id.toString(),
+            `${variant.pricePaise ?? ""}:${variant.compareAtPricePaise ?? ""}`,
+          ]),
+        );
         fields.variants = preserveVariantIds(product, fields.variants);
+        variantPricesChanged = fields.variants.some((variant) => {
+          const prev = variant._id
+            ? previousPrices.get(variant._id.toString())
+            : undefined;
+          const next = `${variant.pricePaise ?? ""}:${variant.compareAtPricePaise ?? ""}`;
+          return prev !== undefined ? prev !== next : variant.pricePaise != null || variant.compareAtPricePaise != null;
+        });
+      }
+      const nextVariants = fields.variants ?? product.variants ?? [];
+      for (const variant of nextVariants) {
+        if (
+          variant.compareAtPricePaise !== null &&
+          variant.compareAtPricePaise !== undefined &&
+          variant.compareAtPricePaise <=
+            (variant.pricePaise ?? nextBasePricePaise)
+        ) {
+          throw AppError.validation({
+            variants:
+              "Variant compare-at price must be greater than its selling price.",
+          });
+        }
       }
       const nextCustomizationMode =
         fields.customizationMode ??
@@ -1108,7 +1277,8 @@ export const productService = {
     const product = await populatedProduct(productId);
     if (
       changedFields.includes("basePricePaise") ||
-      changedFields.includes("compareAtPricePaise")
+      changedFields.includes("compareAtPricePaise") ||
+      variantPricesChanged
     ) {
       await auditService.record({
         action: AuditAction.PRODUCT_PRICE_CHANGED,
@@ -1117,9 +1287,10 @@ export const productService = {
         targetId: product._id,
         targetLabel: product.name,
         metadata: {
-          changedFields: changedFields.filter((field) =>
-            field.includes("Price"),
-          ),
+          changedFields: [
+            ...changedFields.filter((field) => field.includes("Price")),
+            ...(variantPricesChanged ? ["variantPrices"] : []),
+          ],
         },
         req,
       });
@@ -1150,6 +1321,7 @@ export const productService = {
         );
       }
     }
+    invalidateCatalogueCache();
     return adminProduct(product);
   },
 
@@ -1231,6 +1403,7 @@ export const productService = {
         req,
       );
     }
+    invalidateCatalogueCache();
     return adminProduct(product);
   },
 };

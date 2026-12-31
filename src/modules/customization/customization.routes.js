@@ -88,6 +88,15 @@ customizationRoutes.post(
   }),
   controller.supportHandoff,
 );
+customizationRoutes.post(
+  "/custom-requests/:requestNumber/cancel",
+  customizationLimiter,
+  validate({
+    params: schemas.customRequestParamsSchema,
+    body: schemas.cancelCustomOrderSchema,
+  }),
+  controller.cancelMyRequest,
+);
 customizationRoutes.get("/measurement-profiles", controller.listProfiles);
 customizationRoutes.post(
   "/measurement-profiles",
@@ -114,6 +123,15 @@ customizationRoutes.get(
   "/custom-orders/:orderNumber",
   validate({ params: schemas.customOrderParamsSchema }),
   controller.getOrder,
+);
+customizationRoutes.post(
+  "/custom-orders/:orderNumber/cancel",
+  customizationLimiter,
+  validate({
+    params: schemas.customOrderParamsSchema,
+    body: schemas.cancelCustomOrderSchema,
+  }),
+  controller.cancelMyOrder,
 );
 customizationRoutes.post(
   "/custom-orders/:orderNumber/payment/initiate",

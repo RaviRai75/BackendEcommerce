@@ -1,4 +1,5 @@
 import { env } from "../../config/env.js";
+import { publicCache } from "../../utils/publicCache.js";
 import { Category, CategoryStatus } from "../categories/category.model.js";
 import {
   Collection,
@@ -142,22 +143,24 @@ async function dynamicPublicEntries() {
 
 export const seoService = {
   async sitemapXml() {
-    const [contentBackedEntries, dynamicEntries] = await Promise.all([
-      contentBackedPublicEntries(),
-      dynamicPublicEntries(),
-    ]);
-    const entries = [
-      ...ALWAYS_PUBLIC_PATHS.map((path) => ({ path, document: null })),
-      ...contentBackedEntries,
-      ...dynamicEntries,
-    ];
+    return publicCache.getOrLoad("seo:sitemap", 300_000, async () => {
+      const [contentBackedEntries, dynamicEntries] = await Promise.all([
+        contentBackedPublicEntries(),
+        dynamicPublicEntries(),
+      ]);
+      const entries = [
+        ...ALWAYS_PUBLIC_PATHS.map((path) => ({ path, document: null })),
+        ...contentBackedEntries,
+        ...dynamicEntries,
+      ];
 
-    return [
-      '<?xml version="1.0" encoding="UTF-8"?>',
-      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-      ...entries.map(({ path, document }) => urlEntry(path, document)),
-      "</urlset>",
-      "",
-    ].join("\n");
+      return [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+        ...entries.map(({ path, document }) => urlEntry(path, document)),
+        "</urlset>",
+        "",
+      ].join("\n");
+    });
   },
 };

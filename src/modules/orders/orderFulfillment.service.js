@@ -6,6 +6,7 @@ import {
 import { supportsTransactions } from "../../config/database.js";
 import { AppError } from "../../utils/AppError.js";
 import { ErrorCode } from "../../utils/errorCodes.js";
+import { invalidateCatalogueCache } from "../../utils/publicCache.js";
 import { notificationService } from "../notifications/notification.service.js";
 import {
   NotificationTargetKind,
@@ -24,6 +25,7 @@ import { auditService } from "../system/audit.service.js";
 import { AuditAction, AuditTargetType } from "../system/auditLog.model.js";
 import { User } from "../users/user.model.js";
 import { adminOrderDetail, adminOrderListItem } from "./order.dto.js";
+import { loadOrderProductMediaMap } from "./order.service.js";
 import { orderInvoiceService } from "./orderInvoice.service.js";
 import {
   Order,
@@ -699,6 +701,7 @@ async function loadAdminOrder(orderNumber, { session = null } = {}) {
     let shipment;
     let exchanges;
     let invoice;
+    let productMediaMap;
     if (session) {
       shipment = await shipmentQuery.lean();
       await populateSequentially(
@@ -711,22 +714,40 @@ async function loadAdminOrder(orderNumber, { session = null } = {}) {
       invoice = await orderInvoiceService.summaryForOrder(order._id, {
         session,
       });
+      productMediaMap = await loadOrderProductMediaMap(order, { session });
     } else {
-      [shipment, exchanges, invoice] = await Promise.all([
+      [shipment, exchanges, invoice, productMediaMap] = await Promise.all([
         shipmentQuery.lean(),
         exchangesQuery.lean(),
         orderInvoiceService.summaryForOrder(order._id),
+        loadOrderProductMediaMap(order),
       ]);
     }
 
-    if (session) return adminOrderDetail(order, shipment, exchanges, invoice);
+    if (session) {
+      return adminOrderDetail(
+        order,
+        shipment,
+        exchanges,
+        invoice,
+        productMediaMap,
+      );
+    }
 
     const unchanged = await Order.exists({
       _id: order._id,
       orderNumber,
       __v: order.__v,
     });
-    if (unchanged) return adminOrderDetail(order, shipment, exchanges, invoice);
+    if (unchanged) {
+      return adminOrderDetail(
+        order,
+        shipment,
+        exchanges,
+        invoice,
+        productMediaMap,
+      );
+    }
   }
 
   throw new AppError(ErrorCode.SERVICE_UNAVAILABLE, {
@@ -783,7 +804,12 @@ export const orderFulfillmentService = {
           return loadAdminOrder(orderNumber, { session });
         },
         () => actionWasCommitted({ actor, orderNumber, input, requestId }),
-      );
+      ).then((detail) => {
+        if (input.action === OrderFulfillmentAction.CANCEL) {
+          invalidateCatalogueCache();
+        }
+        return detail;
+      });
     } catch (error) {
       if (transactionSupportError(error)) {
         throw transactionUnavailable({ cause: error });

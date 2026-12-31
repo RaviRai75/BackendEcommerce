@@ -1,4 +1,5 @@
 import { AppError } from "../../utils/AppError.js";
+import { publicCache } from "../../utils/publicCache.js";
 import {
   Product,
   ProductStatus,
@@ -200,6 +201,16 @@ async function shortlistRelatedCandidates(source, publicConstraint) {
 }
 
 async function listRelated(slug, limit = 4) {
+  const normalizedSlug = String(slug ?? "").trim().toLowerCase();
+  const safeLimit = Number(limit) || 4;
+  return publicCache.getOrLoad(
+    `products:related:${normalizedSlug}:${safeLimit}`,
+    120_000,
+    () => listRelatedUncached(slug, safeLimit),
+  );
+}
+
+async function listRelatedUncached(slug, limit = 4) {
   const publicConstraint = await publicRelationConstraint();
   const source = await Product.findOne({
     slug,
